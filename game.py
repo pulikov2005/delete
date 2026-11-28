@@ -16,7 +16,6 @@ MAX_FISH = 12
 MAX_MOOD = 9
 FEED_NOTICE_DELETE_SECONDS = 10
 FISH_NOTICE_DELETE_SECONDS = 15
-ACTIVITY_STONE_NOTICE_DELETE_SECONDS = 40
 CAT_SECTION_DELETE_SECONDS = 90
 STONE_FISHING_SUCCESS_CHANCE = 0.70
 TASK_CHANCE = 0.35
@@ -528,15 +527,6 @@ def _cat_profile_text(
         "SELECT COALESCE(SUM(message_count),0) FROM cat_days WHERE cat_id=?",
         (cat["cat_id"],),
     ).fetchone()[0])
-    daily = _daily(db, int(cat["cat_id"]), _today())
-    today_messages = int(daily["message_count"])
-    next_stone_at = 10 if today_messages < 10 else 20 if today_messages < 20 else None
-    activity_line = (
-        f"💬 До камушка за сообщения: {next_stone_at - today_messages} сообщ."
-        if next_stone_at is not None else "💬 Бонус за сообщения на сегодня получен."
-    )
-    if int(cat["in_shelter"] or 0):
-        activity_line = "💬 Сообщения считаются в статистике; награды за активность временно выключены."
     owner = db.execute(
         "SELECT username,first_name FROM known_users WHERE chat_id=? AND user_id=?",
         (chat_id, user_id),
@@ -548,7 +538,6 @@ def _cat_profile_text(
             f"🏡 {cat['name']} — твой {cat['color']} котик сейчас в приюте.\n"
             f"👤 Хозяин: {owner_name}\n"
             f"🪨 Камушки: {cat['stones']} / {SHELTER_RESCUE_COST} для выкупа\n"
-            f"🎣 {activity_line}\n"
             "Порыбачь или сыграй в «Динамит», чтобы собрать выкуп."
         )
     return (
@@ -557,7 +546,6 @@ def _cat_profile_text(
         f"Характер: {cat['personality']} — {PERSONALITY_HINTS.get(cat['personality'], 'особый нрав')}\n"
         f"Настроение: {cat['mood']}/{max_mood} | 🐟 Рыбки: {cat['fish']} | 🪨 Камушки: {cat['stones']}\n"
         f"💬 Сообщений: {message_count}\n"
-        f"{activity_line}\n"
         f"{mood_note_line}\n"
         "Выбери раздел кнопкой ниже."
     )
@@ -1190,16 +1178,13 @@ def record_group_message(
     new_count = int(daily["message_count"]) + 1
     if int(cat["in_shelter"] or 0):
         db.execute(
-            "UPDATE cat_days SET message_count=?,fish_earned=MAX(fish_earned,?),"
-            "activity_stones=MAX(activity_stones,?) WHERE cat_id=? AND day=?",
-            (new_count, min(3, new_count // 5), min(2, new_count // 10), cat["cat_id"], daily["day"]),
+            "UPDATE cat_days SET message_count=?,fish_earned=MAX(fish_earned,?) WHERE cat_id=? AND day=?",
+            (new_count, min(3, new_count // 5), cat["cat_id"], daily["day"]),
         )
         db.commit()
         return
     fish_limit = min(3, new_count // 5)
     earned = int(daily["fish_earned"])
-    stone_limit = min(2, new_count // 10)
-    activity_stones = int(daily["activity_stones"])
     notifications: list[str] = []
     if fish_limit > earned:
         add_count = fish_limit - earned
@@ -1213,23 +1198,12 @@ def record_group_message(
                 f"🐟 {cat['color'].capitalize()} котик нашёл рыбку! В запасе: {int(cat['fish']) + stored}/{MAX_FISH}."
             )
     db.execute(
-        "UPDATE cat_days SET message_count=?,fish_earned=MAX(fish_earned,?),activity_stones=MAX(activity_stones,?) "
-        "WHERE cat_id=? AND day=?",
-        (new_count, fish_limit, stone_limit, cat["cat_id"], daily["day"]),
+        "UPDATE cat_days SET message_count=?,fish_earned=MAX(fish_earned,?) WHERE cat_id=? AND day=?",
+        (new_count, fish_limit, cat["cat_id"], daily["day"]),
     )
-    for threshold in range(activity_stones + 1, stone_limit + 1):
-        change_stones(
-            db, cat, 1, f"активность: {threshold * 10} сообщений", user_id,
-        )
-        notifications.append(f"🪨 {cat['name']} получил камушек за {threshold * 10} сообщений!")
     db.commit()
     for notification in notifications:
-        delete_after = (
-            FISH_NOTICE_DELETE_SECONDS
-            if notification.startswith("🐟")
-            else ACTIVITY_STONE_NOTICE_DELETE_SECONDS
-        )
-        send(chat_id, notification, auto_delete_after=delete_after)
+        send(chat_id, notification, auto_delete_after=FISH_NOTICE_DELETE_SECONDS)
     from social_game import record_weekly_event
 
     if record_weekly_event(db, cat, "messages"):
