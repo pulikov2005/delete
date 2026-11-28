@@ -6,10 +6,13 @@ import json
 import html
 import logging
 import random
+import re
 import secrets
 import sqlite3
 import time
 import unicodedata
+import urllib.parse
+import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
@@ -31,8 +34,7 @@ ROBBERY_CHANCE = 0.70
 INVESTIGATION_CHANCE = 0.50
 ROBBERY_COOLDOWN_SECONDS = 7 * 24 * 60 * 60
 THEFT_INVESTIGATION_SECONDS = 24 * 60 * 60
-ROBBERY_MIN_TARGET_STONES = 110
-ROBBERY_MAX_STONES = 200
+ROBBERY_MAX_STONES = 50
 QUIZ_TIMEZONE = ZoneInfo("Asia/Yekaterinburg")
 QUIZ_TIMES = ((10, 0), (15, 0), (20, 0))
 QUIZ_POST_GRACE = timedelta(minutes=15)
@@ -47,9 +49,46 @@ KITTEN_RARITY_NAMES = {
 KITTEN_ABILITIES = {
     "common": "коллекционный, без игрового бонуса",
     "medium": "+1 настроение при кормлении",
-    "rare": "+1 XP за первое задание дня",
+    "rare": "коллекционный, без игрового бонуса",
     "superrare": "+1 камушек за первое задание дня",
 }
+FORTUNES_2027 = (
+    "В 2027 году тебя ждёт приятная новость.",
+    "Один смелый шаг откроет новую возможность.",
+    "Важный разговор принесёт ясность.",
+    "Старое увлечение вернётся с новой идеей.",
+    "Твои старания заметят в нужный момент.",
+    "Новое знакомство подарит повод улыбнуться.",
+    "Ты найдёшь повод собой гордиться.",
+    "Небольшая поездка запомнится надолго.",
+    "Неожиданная помощь придёт вовремя.",
+    "В новом году станет больше поводов для смеха.",
+    "Одна мечта станет ближе, чем кажется.",
+    "Тебя ждёт день, который захочется повторить.",
+    "Хорошая идея появится в самый нужный момент.",
+    "В 2027 году ты откроешь в себе новый талант.",
+    "Доброе слово вернётся к тебе неожиданным образом.",
+    "Ты встретишь человека, который вдохновит тебя.",
+    "Впереди приятный сюрприз от старого знакомого.",
+    "Терпение поможет получить желанный результат.",
+    "В этом году у тебя будет больше уютных вечеров.",
+    "Случайный выбор окажется удачным.",
+    "Тебя ждёт маленькая победа с большим настроением.",
+    "Новый проект принесёт интересные знакомства.",
+    "Ты найдёшь время на то, что давно откладывал.",
+    "Один добрый поступок украсит чей-то день.",
+    "В 2027 году появится повод отпраздновать.",
+    "Твоя настойчивость откроет нужную дверь.",
+    "Впереди тёплая встреча и хороший разговор.",
+    "Ты узнаешь приятную новость в неожиданном месте.",
+    "Небольшое изменение сделает будни веселее.",
+    "В этом году удастся исполнить давнее желание.",
+    "Тебя ждёт день, полный приятных совпадений.",
+    "Новая привычка принесёт больше лёгкости.",
+    "Ты найдёшь отличный повод сказать себе «молодец».",
+    "В 2027 году рядом окажутся нужные люди.",
+    "Самый обычный день закончится чем-то хорошим.",
+)
 
 ITEMS = {
     "feeder": ("Автокормушка", 25, "постоянный предмет"),
@@ -58,8 +97,8 @@ ITEMS = {
 }
 ITEM_INFO = {
     "feeder": "Постоянная. Загрузи командой /use feeder: вмещает до 3 рыбок и автоматически кормит котика одной рыбкой, если ты забыл покормить его за день.",
-    "robbery": "Раз в неделю выбери участника этой беседы. При успехе 70% котик заберёт 20% его камушков (до 200) и до одной рыбки. Цель должна иметь не меньше 110 камушков; добыча будет ждать сутки, пока жертва может провести расследование.",
-    "investigation": "Выбери недавнюю кражу у своего котика. В течение суток после кражи шанс раскрыть её — 50%. При успехе украденное вернётся, а виновник получит штраф до 4 камушков и запрет на грабёж на 7 дней.",
+    "robbery": "Раз в неделю выбери участника этой беседы. При успехе 70% котик заберёт 40% его камушков (до 50) и до одной рыбки. Добыча будет ждать сутки, пока хозяин цели может провести расследование.",
+    "investigation": "Если котика обокрали, то ты в течение суток можешь нанять адвоката для раскрытия. Шанс раскрытия — 50%. При успехе украденное вернётся, а виновник получит штраф до 4 камушков и запрет на грабёж на 7 дней.",
 }
 ITEM_ALIASES = {
     "feeder": "feeder", "autofeeder": "feeder", "кормушка": "feeder", "автокормушка": "feeder",
@@ -448,7 +487,7 @@ def weekly_status(db: sqlite3.Connection, chat_id: int, user_id: int) -> str:
     stones = 10 + (2 if cat["personality"] == "Упорный" else 0)
     return (
         f"📅 Недельное задание: {title} — {state}.\n"
-        f"Награда: +8 XP и +{stones} камушков. Сброс — в понедельник."
+        f"Награда: +{stones} камушков. Сброс — в понедельник."
     )
 
 
@@ -520,7 +559,7 @@ def record_weekly_event(
             fresh_cat = db.execute("SELECT * FROM cats WHERE cat_id=?", (cat_id,)).fetchone()
             extra_stones = 2 if fresh_cat["personality"] == "Упорный" else 0
             game._add_progress(
-                db, fresh_cat, xp=8, stones=10 + extra_stones,
+                db, fresh_cat, xp=0, stones=10 + extra_stones,
                 stone_source="недельное задание", actor_id=int(fresh_cat["user_id"]),
             )
             db.execute(
@@ -533,14 +572,14 @@ def record_weekly_event(
 
 def leaderboard(db: sqlite3.Connection, chat_id: int) -> str:
     rows = db.execute(
-        "SELECT c.name,c.user_id,c.personality,c.level,c.total_xp,"
+        "SELECT c.name,c.user_id,c.personality,"
         "COALESCE(SUM(s.points),0) AS points,COALESCE(SUM(s.messages),0) AS messages,"
         "COALESCE(SUM(s.care_done),0) AS care_done,COALESCE(SUM(s.games_played),0) AS games_played "
         "FROM cats c LEFT JOIN weekly_stats s ON s.cat_id=c.cat_id AND s.chat_id=c.chat_id "
         "WHERE c.chat_id=? AND c.cat_id=("
         "SELECT MAX(c2.cat_id) FROM cats c2 WHERE c2.chat_id=c.chat_id AND c2.user_id=c.user_id) "
         "GROUP BY c.cat_id HAVING COALESCE(SUM(s.points),0)>0 "
-        "ORDER BY points DESC,c.total_xp DESC,c.cat_id ASC LIMIT 10",
+        "ORDER BY points DESC,c.cat_id ASC LIMIT 10",
         (chat_id,),
     ).fetchall()
     if not rows:
@@ -552,7 +591,7 @@ def leaderboard(db: sqlite3.Connection, chat_id: int) -> str:
         f"<a href=\"tg://user?id={int(row['user_id'])}\">{html.escape(str(row['name']))}</a> — "
         f"{row['points']} очк. · "
         f"{row['messages']} сообщ. · уход {row['care_done']} · игр {row['games_played']} · "
-        f"ур. {row['level']} · {row['personality']}"
+        f"{row['personality']}"
         for index, row in enumerate(rows)
     )
     return "\n".join(lines)
@@ -709,7 +748,6 @@ def _submit_quiz_answer(
     ).fetchone()
     completed_now = int(result["answered_count"]) >= QUIZ_DAILY_QUESTIONS and not bool(result["completed"])
     quest_done = False
-    bonus_xp = 0
     first_correct = bool(
         is_correct
         and db.execute(
@@ -718,7 +756,7 @@ def _submit_quiz_answer(
         ).fetchone()["winner_user_id"] == user_id
     )
     if first_correct:
-        game._add_progress(db, cat, xp=1, stones=2, stone_source="первая победа в викторине", actor_id=user_id)
+        game._add_progress(db, cat, xp=0, stones=2, stone_source="первая победа в викторине", actor_id=user_id)
     if completed_now:
         db.execute(
             "UPDATE daily_quiz_results SET completed=1 WHERE chat_id=? AND user_id=? AND day=? AND completed=0",
@@ -729,13 +767,10 @@ def _submit_quiz_answer(
             "SELECT COUNT(*) FROM daily_quiz_posts WHERE chat_id=? AND day=? AND winner_user_id=?",
             (chat_id, today, user_id),
         ).fetchone()[0])
-        if cat["personality"] == "Любознательный" and wins == QUIZ_DAILY_QUESTIONS:
-            bonus_xp = 1
-            game._add_progress(db, cat, xp=bonus_xp, stones=0)
         quest_done = record_weekly_event(db, cat, "quiz", quiz_score=wins)
 
     if first_correct:
-        response = "🏆 Первый правильный ответ! +1 XP и +2 камушка."
+        response = "🏆 Первый правильный ответ! +2 камушка."
     elif is_correct:
         response = "✅ Верно, но награду за этот вопрос уже забрал первый ответивший."
     else:
@@ -746,8 +781,6 @@ def _submit_quiz_answer(
             (chat_id, today, user_id),
         ).fetchone()[0])
         response += f"\n📊 Дневной результат: {result['correct_count']}/3 верно, выиграно вопросов: {wins}/3."
-        if bonus_xp:
-            response += " Характер «Любознательный»: +1 XP."
         if quest_done:
             response += " Недельное задание выполнено!"
     return response, True
@@ -833,9 +866,9 @@ def finalize_auto_feed(
         (cat["cat_id"], daily["day"]),
     )
     if task_needs_reward:
-        extra_xp, extra_stones = task_bonus_for_cat(db, cat)
+        _extra_xp, extra_stones = task_bonus_for_cat(db, cat)
         game._add_progress(
-            db, cat, xp=3 + extra_xp, stones=2 + extra_stones,
+            db, cat, xp=0, stones=2 + extra_stones,
             stone_source="ежедневное задание", actor_id=int(cat["user_id"]),
         )
         record_weekly_event(db, cat, "care")
@@ -889,6 +922,246 @@ def _target(
         if row:
             return {"id": int(row["user_id"]), "username": row["username"], "first_name": row["first_name"]}
     return None
+
+
+FUN_TEXT_ALIASES = {
+    "кинуть": "snowball",
+    "поцеловать": "kiss",
+    "шипперим": "ship",
+    "шиппирим": "ship",
+    "шип": "ship",
+    "кусь": "bite",
+    "погода": "weather",
+    "гадание": "fortune",
+}
+
+
+def _fun_text_parts(text: str) -> tuple[str, list[str]] | None:
+    parts = (text or "").strip().split()
+    if not parts:
+        return None
+    word = parts[0].lstrip("!").strip(".,:;!?…").casefold().replace("ё", "е")
+    aliases = {key.replace("ё", "е"): value for key, value in FUN_TEXT_ALIASES.items()}
+    command = aliases.get(word)
+    return (command, parts[1:]) if command else None
+
+
+def is_fun_text_command(text: str) -> bool:
+    """True for supported plain-text commands, regardless of capitalization."""
+    return _fun_text_parts(text) is not None
+
+
+def _fun_target_from_user(user: dict[str, Any]) -> dict[str, Any] | None:
+    try:
+        user_id = int(user.get("id", 0))
+    except (TypeError, ValueError):
+        return None
+    if not user_id:
+        return None
+    return {
+        "id": user_id,
+        "username": user.get("username"),
+        "first_name": user.get("first_name") or "участник",
+    }
+
+
+def _fun_targets(
+    db: sqlite3.Connection, chat_id: int, message: dict[str, Any]
+) -> list[dict[str, Any]]:
+    text = str(message.get("text", ""))
+    found: list[dict[str, Any]] = []
+    seen: set[int] = set()
+
+    def add(user: dict[str, Any] | None) -> None:
+        if not user:
+            return
+        user_id = int(user["id"])
+        if user_id not in seen:
+            seen.add(user_id)
+            found.append(user)
+
+    # Explicit mentions, including Telegram's clickable text mentions.
+    for entity in message.get("entities", []) or []:
+        if entity.get("type") == "text_mention":
+            add(_fun_target_from_user(entity.get("user", {})))
+    for username in re.findall(r"(?<![\w])@([A-Za-z0-9_]{3,})", text):
+        row = db.execute(
+            "SELECT user_id,username,first_name FROM known_users WHERE chat_id=? AND LOWER(username)=? LIMIT 1",
+            (chat_id, username.casefold()),
+        ).fetchone()
+        if row:
+            add({"id": int(row["user_id"]), "username": row["username"], "first_name": row["first_name"]})
+    # Reply-to is a reliable target even when no username is visible.
+    reply_user = (message.get("reply_to_message") or {}).get("from")
+    add(_fun_target_from_user(reply_user or {}))
+    return found
+
+
+def _fun_user_link(user: dict[str, Any]) -> str:
+    user_id = int(user["id"])
+    visible = f"@{user['username']}" if user.get("username") else str(user.get("first_name") or "котик")
+    return f'<a href="tg://user?id={user_id}">{html.escape(visible)}</a>'
+
+
+def _weather_description(code: int) -> str:
+    if code == 0:
+        return "ясно"
+    if code == 1:
+        return "преимущественно ясно"
+    if code == 2:
+        return "переменная облачность"
+    if code == 3:
+        return "пасмурно"
+    if code in (45, 48):
+        return "туман"
+    if code in (51, 53, 55, 56, 57):
+        return "морось"
+    if code in (61, 63, 65, 66, 67):
+        return "дождь"
+    if code in (71, 73, 75, 77):
+        return "снег"
+    if code in (80, 81, 82):
+        return "ливневый дождь"
+    if code in (85, 86):
+        return "снегопад"
+    if code in (95, 96, 99):
+        return "гроза"
+    return "переменная погода"
+
+
+def _weather_command(chat_id: int, city: str, send: GameSender) -> None:
+    if not city:
+        send(chat_id, "Укажи город, например: /погода Екатеринбург или !Погода Казань.")
+        return
+    try:
+        geocode_url = "https://geocoding-api.open-meteo.com/v1/search?" + urllib.parse.urlencode({
+            "name": city, "count": 1, "language": "ru", "format": "json",
+        })
+        with urllib.request.urlopen(geocode_url, timeout=8) as response:
+            places = json.loads(response.read().decode("utf-8")).get("results") or []
+        if not places:
+            send(chat_id, f"🌦 Не нашёл город «{city}». Проверь написание и попробуй ещё раз.")
+            return
+        place = places[0]
+        forecast_url = "https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode({
+            "latitude": place["latitude"],
+            "longitude": place["longitude"],
+            "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+            "forecast_days": 2,
+            "timezone": "auto",
+        })
+        with urllib.request.urlopen(forecast_url, timeout=8) as response:
+            daily = json.loads(response.read().decode("utf-8")).get("daily", {})
+        names = [place.get("name"), place.get("admin1"), place.get("country")]
+        place_name = ", ".join(dict.fromkeys(name for name in names if name))
+        lines = [f"🌦 Погода: {place_name}"]
+        dates = daily.get("time", [])
+        codes = daily.get("weather_code", [])
+        highs = daily.get("temperature_2m_max", [])
+        lows = daily.get("temperature_2m_min", [])
+        rain = daily.get("precipitation_probability_max", [])
+        for index, label in enumerate(("Сегодня", "Завтра")):
+            if index >= len(dates):
+                continue
+            try:
+                pretty_date = datetime.strptime(dates[index], "%Y-%m-%d").strftime("%d.%m")
+                temperature = f"{round(lows[index])}…{round(highs[index])}°C"
+                condition = _weather_description(int(codes[index]))
+                rain_text = f", осадки до {rain[index]}%" if index < len(rain) and rain[index] is not None else ""
+            except (IndexError, TypeError, ValueError):
+                continue
+            lines.append(f"{label} ({pretty_date}): {condition}, {temperature}{rain_text}.")
+        if len(lines) > 1:
+            lines.append("Источник: Open-Meteo.com · CC BY 4.0 · данные адаптированы: https://creativecommons.org/licenses/by/4.0/")
+            send(chat_id, "\n".join(lines))
+        else:
+            send(chat_id, "🌦 Не удалось получить прогноз на эти даты.")
+    except Exception as exc:
+        logging.warning("Weather lookup failed for %r: %s", city, exc)
+        send(chat_id, "🌦 Сейчас не удалось получить прогноз. Попробуй чуть позже.")
+
+
+def handle_fun_text_message(
+    db: sqlite3.Connection, message: dict[str, Any], send: GameSender
+) -> bool:
+    """Handle friendly commands sent as ordinary text or with a leading !."""
+    parsed = _fun_text_parts(str(message.get("text", "")))
+    if not parsed:
+        return False
+    command, args = parsed
+    chat_id = int(message.get("chat", {}).get("id", 0))
+    actor = _fun_target_from_user(message.get("from", {}))
+    if not chat_id or not actor:
+        return True
+    if command == "fortune":
+        send(chat_id, "🔮 Предсказание на 2027 год:\n" + random.choice(FORTUNES_2027))
+        return True
+    if command == "weather":
+        _weather_command(chat_id, " ".join(args).strip(), send)
+        return True
+
+    targets = _fun_targets(db, chat_id, message)
+    if command == "kiss":
+        if not targets:
+            send(chat_id, "Чтобы поцеловать котика, ответь на его сообщение или укажи @username: !поцеловать @username.")
+            return True
+        forwarded = dict(message)
+        forwarded["reply_to_message"] = {"from": targets[0]}
+        _relationship_command(db, forwarded, "kiss", [], send)
+        return True
+
+    if command == "ship":
+        if len(targets) >= 2:
+            pair = targets[:2]
+        elif targets:
+            pair = [actor, targets[0]]
+        elif "меня" in str(message.get("text", "")).casefold():
+            candidates = db.execute(
+                "SELECT DISTINCT user_id FROM cats WHERE chat_id=? AND in_shelter=0 AND user_id<>?",
+                (chat_id, int(actor["id"])),
+            ).fetchall()
+            if not candidates:
+                send(chat_id, "Пока некого шипперить: нужен ещё один участник с котиком в беседе.")
+                return True
+            chosen = random.choice(candidates)
+            selected = _known_user(db, chat_id, int(chosen["user_id"]))
+            pair = [actor, selected] if selected else []
+        else:
+            send(chat_id, "Укажи двух участников: !шипперим @ник1 @ник2, или напиши !шип меня.")
+            return True
+        if len(pair) < 2 or int(pair[0]["id"]) == int(pair[1]["id"]):
+            send(chat_id, "Нужно выбрать двух разных участников для шипперинга.")
+            return True
+        send(
+            chat_id,
+            f"💘 Котикам {_fun_user_link(pair[0])} и {_fun_user_link(pair[1])} вас выбрала судьба для построения отношений! Целуйтесь 😽",
+            parse_mode="HTML",
+        )
+        return True
+
+    if not targets:
+        verb = "кинуть снежок" if command == "snowball" else "сделать кусь"
+        alias = "!кинуть @username" if command == "snowball" else "!кусь @username"
+        send(chat_id, f"Чтобы {verb}, ответь на сообщение участника или напиши {alias}.")
+        return True
+    target = targets[0]
+    if int(target["id"]) == int(actor["id"]):
+        send(chat_id, "Выбери другого участника — себя задевать не нужно.")
+        return True
+    if command == "snowball":
+        location = random.choices(("в лапки", "в тело", "по голове"), weights=(40, 40, 20), k=1)[0]
+        send(
+            chat_id,
+            f"❄️ {_fun_user_link(actor)} кинул снежок в {_fun_user_link(target)} и попал {location}!",
+            parse_mode="HTML",
+        )
+    else:
+        send(
+            chat_id,
+            f"😼 {_fun_user_link(actor)} сделал кусь {_fun_user_link(target)}! 🐾",
+            parse_mode="HTML",
+        )
+    return True
 
 
 def _display_user(db: sqlite3.Connection, chat_id: int, user_id: int) -> str:
@@ -947,8 +1220,7 @@ def task_bonus_for_cat(db: sqlite3.Connection, cat: sqlite3.Row) -> tuple[int, i
         "WHERE a.chat_id=? AND a.user_id=? AND k.status='active' LIMIT 1",
         (cat["chat_id"], cat["user_id"]),
     ).fetchone()
-    return (1 if row and row["rarity"] == "rare" else 0,
-            1 if row and row["rarity"] == "superrare" else 0)
+    return (0, 1 if row and row["rarity"] == "superrare" else 0)
 
 
 def mood_bonus_for_cat(db: sqlite3.Connection, cat: sqlite3.Row) -> int:
@@ -1609,9 +1881,9 @@ def _eligible_robbery_targets(
         "LEFT JOIN target_robbery_cooldowns r ON r.chat_id=c.chat_id AND r.user_id=c.user_id "
         "WHERE c.chat_id=? AND c.user_id<>? AND c.cat_id=("
         "SELECT MAX(c2.cat_id) FROM cats c2 WHERE c2.chat_id=c.chat_id AND c2.user_id=c.user_id) "
-        "AND c.in_shelter=0 AND c.stones>=? AND COALESCE(r.next_at,0)<=? "
+        "AND c.in_shelter=0 AND (c.stones>0 OR c.fish>0) AND COALESCE(r.next_at,0)<=? "
         "ORDER BY c.stones DESC,c.cat_id ASC LIMIT 20",
-        (chat_id, owner_id, ROBBERY_MIN_TARGET_STONES, now),
+        (chat_id, owner_id, now),
     ).fetchall()
 
 
@@ -1795,12 +2067,16 @@ def handle_crime_callback(
             answer_callback(query_id, "Грабёж не удался. Попытка израсходована.")
             send(int(callback.get("message", {}).get("chat", {}).get("id", 0)), "🙀 План сорвался: котик ничего не украл.")
             return True
-        loot_stones = min(ROBBERY_MAX_STONES, int(target["stones"]) * 20 // 100)
+        loot_stones = min(ROBBERY_MAX_STONES, int(target["stones"]) * 40 // 100)
         loot_fish = min(1, int(target["fish"]), max(0, game.MAX_FISH - int(robber["fish"])))
         if loot_stones < 1 and loot_fish < 1:
-            db.execute("UPDATE crime_sessions SET status='pending' WHERE token=?", (token,))
+            db.execute("UPDATE crime_sessions SET status='cancelled' WHERE token=?", (token,))
+            game.change_stones(
+                db, robber, ITEMS["robbery"][1], "возврат: нечего украсть", user_id,
+                ITEMS["robbery"][0],
+            )
             db.commit()
-            answer_callback(query_id, "У выбранной цели нечего забрать.")
+            answer_callback(query_id, "У цели нечего забрать. Камушки за покупку возвращены.")
             return True
         game.change_stones(
             db, target, -loot_stones, "грабёж: пропажа", user_id,
@@ -1959,7 +2235,7 @@ def handle_shop_callback(
                     answer_callback(query_id, "Грабёж доступен раз в 7 дней.")
                     return True
                 if not _eligible_robbery_targets(db, chat_id, user_id, now):
-                    answer_callback(query_id, "Нет доступной цели с 110 или более камушками.")
+                    answer_callback(query_id, "Нет доступных участников, у которых можно что-то украсть.")
                     return True
             elif not _pending_thefts(db, chat_id, user_id, now):
                 answer_callback(query_id, "За последние сутки у твоего котика не было краж.")
@@ -2497,8 +2773,8 @@ def _race_invitation_reply(
         db.commit()
         send(chat_id, "Вызов закрыт: одному из игроков уже не хватает камушков на ставку.")
         return
-    score_a = int(cat_a["agility"]) * 3 + int(cat_a["luck"]) + random.randint(1, 12) + (2 if cat_a["personality"] == "Шустрый" else 0)
-    score_b = int(cat_b["agility"]) * 3 + int(cat_b["luck"]) + random.randint(1, 12) + (2 if cat_b["personality"] == "Шустрый" else 0)
+    score_a = random.randint(1, 12)
+    score_b = random.randint(1, 12)
     game.change_stones(db, cat_a, -stake, "ставка: котогонка", player_a)
     game.change_stones(db, cat_b, -stake, "ставка: котогонка", player_b)
     winner_id: int | None = None
@@ -2765,7 +3041,7 @@ def _dynamite_view(row: sqlite3.Row) -> tuple[str, dict[str, Any] | None]:
             else:
                 label = "⬛"
             button = {"text": label}
-            if state == "active" and index not in opened:
+            if state == "active":
                 button["callback_data"] = f"dyna:cell:{row['game_id']}:{index}"
             cells.append(button)
         board.append(cells)
@@ -2898,7 +3174,7 @@ def handle_dynamite_callback(
     db.commit()
     game_row = db.execute("SELECT * FROM dynamite_games WHERE game_id=?", (game_id,)).fetchone()
     text, markup = _dynamite_view(game_row)
-    _edit_game_message(edit_message, chat_id, message_id, text, markup)
+    _edit_game_message(edit_message, chat_id, message_id, text, markup or {"inline_keyboard": []})
     if game_row["state"] in {"won", "lost"}:
         _schedule_game_cleanup(db, chat_id, message_id)
     answer_callback(query_id, result)
@@ -3095,8 +3371,8 @@ def _handle_join_lobby(
         _edit_game_message(edit_message, chat_id, message_id, _ttt_status(db, game_row), _ttt_markup(game_row))
         _schedule_game_cleanup(db, chat_id, message_id, PUBLIC_TTT_TURN_TTL + 120)
     elif game_type == "race":
-        score_a = int(owner_cat["agility"]) * 3 + int(owner_cat["luck"]) + random.randint(1, 12) + (2 if owner_cat["personality"] == "Шустрый" else 0)
-        score_b = int(player_cat["agility"]) * 3 + int(player_cat["luck"]) + random.randint(1, 12) + (2 if player_cat["personality"] == "Шустрый" else 0)
+        score_a = random.randint(1, 12)
+        score_b = random.randint(1, 12)
         if score_a == score_b:
             game.change_stones(db, owner_cat, stake, f"возврат ставки: {PLAY_NAMES[game_type]}", details="ничья")
             game.change_stones(db, player_cat, stake, f"возврат ставки: {PLAY_NAMES[game_type]}", details="ничья")
@@ -3526,6 +3802,12 @@ def handle_command(
 ) -> bool:
     chat_id = int(message.get("chat", {}).get("id", 0))
     user_id = int(message.get("from", {}).get("id", 0))
+    if command == "гадание":
+        send(chat_id, "🔮 Предсказание на 2027 год:\n" + random.choice(FORTUNES_2027))
+        return True
+    if command == "погода":
+        _weather_command(chat_id, " ".join(args).strip(), send)
+        return True
     cat = _current_cat(db, chat_id, user_id) if chat_id and user_id else None
     restricted_commands = {
         "weekly", "leaderboard", "quiz", "answer", "family", "marry", "acceptmarriage",

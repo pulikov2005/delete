@@ -1,34 +1,35 @@
-"""First-pass cat-care, activity, and training game for Telegram groups."""
+"""Cat care and activity game for Telegram groups."""
 
 from __future__ import annotations
 
+import html
 import random
 import sqlite3
 import time
-import html
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 
 GameSender = Callable[..., Any]
-MAX_LEVEL = 20
 MAX_FISH = 12
 MAX_MOOD = 9
 FEED_NOTICE_DELETE_SECONDS = 10
 FISH_NOTICE_DELETE_SECONDS = 15
 ACTIVITY_STONE_NOTICE_DELETE_SECONDS = 40
+CAT_SECTION_DELETE_SECONDS = 90
 STONE_FISHING_SUCCESS_CHANCE = 0.70
 TASK_CHANCE = 0.35
 RENAME_COST = 10
 SHELTER_GRACE_SECONDS = 24 * 60 * 60
 SHELTER_RESCUE_COST = 3
+BOT_USERNAME = ""
 PERSONALITIES = ("Любознательный", "Игривый", "Ласковый", "Шустрый", "Упорный")
 PERSONALITY_HINTS = {
     "Любознательный": "обожает задачки и загадки",
     "Игривый": "любит игры и приключения",
     "Ласковый": "сильнее укрепляет доверие объятиями",
-    "Шустрый": "получает небольшой бонус в котогонке",
+    "Шустрый": "любит скорость и приключения",
     "Упорный": "получает дополнительную награду за недельное задание",
 }
 
@@ -48,20 +49,6 @@ TASKS = {
     "vomit": "убрать блювотину",
     "feed": "покормить котика",
 }
-STAT_NAMES = {
-    "strength": ("сила", "💪"),
-    "agility": ("ловкость", "💨"),
-    "endurance": ("выносливость", "❤️"),
-    "luck": ("удача", "🍀"),
-}
-STAT_ALIASES = {
-    "strength": "strength", "сила": "strength",
-    "agility": "agility", "ловкость": "agility",
-    "endurance": "endurance", "выносливость": "endurance",
-    "luck": "luck", "удача": "luck",
-}
-
-
 def setup_db(db: sqlite3.Connection) -> None:
     db.executescript(
         """
@@ -441,29 +428,14 @@ def _max_mood(cat: sqlite3.Row) -> int:
     return MAX_MOOD
 
 
-def _xp_needed(level: int) -> int:
-    return 10 + 2 * (level - 1)
-
-
 def _add_progress(
     db: sqlite3.Connection, cat: sqlite3.Row, xp: int, stones: int,
     stone_source: str = "игровая награда", actor_id: int | None = None,
 ) -> tuple[int, int]:
-    level = int(cat["level"])
-    current_xp = int(cat["xp"]) + xp
-    levels_gained = 0
-    while level < MAX_LEVEL and current_xp >= _xp_needed(level):
-        current_xp -= _xp_needed(level)
-        level += 1
-        levels_gained += 1
-    db.execute(
-        "UPDATE cats SET xp=?,total_xp=total_xp+?,level=? WHERE cat_id=?",
-        (current_xp, xp, level, cat["cat_id"]),
-    )
     if stones:
         change_stones(db, cat, stones, stone_source, actor_id)
     db.commit()
-    return level, levels_gained
+    return 0, 0
 
 
 def _task_text(daily: sqlite3.Row) -> str:
@@ -552,8 +524,6 @@ def _cat_profile_text(
     mood_note = "🏡 Котик ждёт выкупа из приюта." if int(cat["in_shelter"] or 0) else (
         "😿 Котику нужно немного заботы." if int(cat["mood"]) == 0 else ""
     )
-    level = int(cat["level"])
-    next_xp = "MAX" if level >= MAX_LEVEL else str(_xp_needed(level) - int(cat["xp"]))
     message_count = int(db.execute(
         "SELECT COALESCE(SUM(message_count),0) FROM cat_days WHERE cat_id=?",
         (cat["cat_id"],),
@@ -585,10 +555,7 @@ def _cat_profile_text(
         f"🐱 {cat['name']} — твой {cat['color']} котик №{cat['serial']}\n"
         f"👤 Хозяин: {owner_name}\n"
         f"Характер: {cat['personality']} — {PERSONALITY_HINTS.get(cat['personality'], 'особый нрав')}\n"
-        f"Уровень: {cat['level']} | XP: {cat['xp']} (до уровня: {next_xp})\n"
         f"Настроение: {cat['mood']}/{max_mood} | 🐟 Рыбки: {cat['fish']} | 🪨 Камушки: {cat['stones']}\n"
-        f"💪 Сила {cat['strength']} · 💨 Ловкость {cat['agility']} · "
-        f"❤️ Выносливость {cat['endurance']} · 🍀 Удача {cat['luck']}\n"
         f"💬 Сообщений: {message_count}\n"
         f"{activity_line}\n"
         f"{mood_note_line}\n"
@@ -596,15 +563,32 @@ def _cat_profile_text(
     )
 
 
-def _cat_profile_markup(user_id: int, in_shelter: bool = False) -> dict[str, Any]:
+def set_bot_username(username: str) -> None:
+    global BOT_USERNAME
+    BOT_USERNAME = username.lstrip("@")
+
+
+def _cat_2d_button(chat_id: int, user_id: int) -> dict[str, Any]:
+    if BOT_USERNAME:
+        return {
+            "text": "🐾 Мой кот 2D",
+            "url": f"https://t.me/{BOT_USERNAME}?startapp=cat_{chat_id}",
+        }
+    return {"text": "🐾 Мой кот 2D", "callback_data": f"cat:2d:{user_id}"}
+
+
+def _cat_profile_markup(
+    user_id: int, in_shelter: bool = False, chat_id: int = 0
+) -> dict[str, Any]:
     if in_shelter:
         return {"inline_keyboard": [
-            [{"text": "🎣 Порыбачить", "callback_data": f"fish:{user_id}:profile"}],
+            [_cat_2d_button(chat_id, user_id)],
+            [{"text": "📅 Задания и помощь", "callback_data": f"cat:tasks:{user_id}"}],
             [{"text": "💣 Играть в «Динамит»", "callback_data": f"dyna:start:{user_id}"}],
             [{"text": f"🏡 Выкупить котика · {SHELTER_RESCUE_COST} 🪨", "callback_data": f"cat:rescue:{user_id}"}],
         ]}
     return {"inline_keyboard": [
-        [{"text": "🎣 Порыбачить", "callback_data": f"fish:{user_id}:profile"}],
+        [_cat_2d_button(chat_id, user_id)],
         [{"text": "🪨 История камушков", "callback_data": f"cat:stones:{user_id}"}],
         [{"text": "📅 Задания", "callback_data": f"cat:tasks:{user_id}"}],
         [{"text": "🛒 Магазин", "callback_data": f"shop:open:{user_id}"}],
@@ -616,27 +600,24 @@ def _complete_task(
     cat: sqlite3.Row,
     daily: sqlite3.Row,
     expected: tuple[str, ...],
-) -> tuple[bool, int, int, int, bool]:
+) -> tuple[bool, int, bool]:
     if not daily["task"] or daily["task"] not in expected:
-        return False, 0, 0, 0, False
+        return False, 0, False
     if daily["task_done"]:
-        return False, 0, 0, 0, False
+        return False, 0, False
     db.execute(
         "UPDATE cat_days SET task_done=1 WHERE cat_id=? AND day=?",
         (cat["cat_id"], daily["day"]),
     )
     from social_game import task_bonus_for_cat
 
-    extra_xp, extra_stones = task_bonus_for_cat(db, cat)
-    xp_earned = 3 + extra_xp
+    _extra_xp, extra_stones = task_bonus_for_cat(db, cat)
     stones_earned = 2 + extra_stones
-    _, levels_gained = _add_progress(
-        db, cat, xp=xp_earned, stones=stones_earned, stone_source="ежедневное задание", actor_id=int(cat["user_id"])
-    )
+    _add_progress(db, cat, xp=0, stones=stones_earned, stone_source="ежедневное задание", actor_id=int(cat["user_id"]))
     from social_game import record_weekly_event
 
     weekly_completed = record_weekly_event(db, cat, "care")
-    return True, levels_gained, xp_earned, stones_earned, weekly_completed
+    return True, stones_earned, weekly_completed
 
 
 def _handle_feed(db: sqlite3.Connection, chat_id: int, user_id: int, send: GameSender) -> None:
@@ -676,17 +657,15 @@ def _handle_feed(db: sqlite3.Connection, chat_id: int, user_id: int, send: GameS
         "WHERE cat_id=? AND day=?",
         (cat["cat_id"], daily["day"]),
     )
-    completed, levels_gained, xp_earned, stones_earned, weekly_completed = _complete_task(db, cat, daily, ("feed",))
+    completed, stones_earned, weekly_completed = _complete_task(db, cat, daily, ("feed",))
     db.commit()
     text = f"😺 {cat['name']} съел рыбку."
     if mood_added:
         text += f" Настроение улучшилось на {mood_added}."
     if completed:
-        text += f" Задание выполнено: +{xp_earned} XP и +{stones_earned} камушка."
+        text += f" Задание выполнено: +{stones_earned} камушка."
     if weekly_completed:
         text += " 📅 Недельное задание выполнено! Награда добавлена."
-    if levels_gained:
-        text += f" 🎉 Новый уровень: {int(cat['level']) + levels_gained}!"
     send(chat_id, text, auto_delete_after=FEED_NOTICE_DELETE_SECONDS)
 
 
@@ -703,7 +682,7 @@ def _handle_care(
         send(chat_id, "Сначала заведи котика командой /cat.")
         return
     expected = ("brush",) if action == "brush" else ("litter", "vomit")
-    completed, levels_gained, xp_earned, stones_earned, weekly_completed = _complete_task(db, cat, daily, expected)
+    completed, stones_earned, weekly_completed = _complete_task(db, cat, daily, expected)
     db.commit()
     if not completed:
         if not daily["task"]:
@@ -719,43 +698,10 @@ def _handle_care(
                 f"Сейчас нужно: {TASKS[str(daily['task'])]}. Открой раздел «Задания» и нажми кнопку действия.",
             )
         return
-    message = f"🐾 Отличная забота! +{xp_earned} XP и +{stones_earned} камушка. Задание «{TASKS[daily['task']]}» выполнено."
-    if levels_gained:
-        message += f" 🎉 Новый уровень: {int(cat['level']) + levels_gained}!"
+    message = f"🐾 Отличная забота! +{stones_earned} камушка. Задание «{TASKS[daily['task']]}» выполнено."
     if weekly_completed:
         message += " 📅 Недельное задание выполнено! Награда добавлена."
     send(chat_id, message)
-
-
-def _handle_train(
-    db: sqlite3.Connection, chat_id: int, user_id: int, args: list[str], send: GameSender
-) -> None:
-    cat, daily, notices = _prepare_cat(db, chat_id, user_id)
-    _send_notices(send, chat_id, notices)
-    if not cat:
-        send(chat_id, "Сначала заведи котика командой /cat.")
-        return
-    if not args or args[0].lower() not in STAT_ALIASES:
-        send(chat_id, "Укажи характеристику: /train сила, /train ловкость, /train выносливость или /train удача.")
-        return
-    stat = STAT_ALIASES[args[0].lower()]
-    current = int(cat[stat])
-    stat_cap = min(10, 1 + int(cat["level"]) // 2)
-    if stat == "endurance":
-        stat_cap = min(5, stat_cap)
-    if current >= stat_cap:
-        send(chat_id, f"Для этого уровня предел характеристики — {stat_cap}. Сначала прокачай уровень котика.")
-        return
-    cost = 10 + 5 * (current - 1)
-    if int(cat["stones"]) < cost:
-        send(chat_id, f"Для тренировки нужно {cost} камушков, у котика сейчас {cat['stones']}.")
-        return
-    db.execute(f"UPDATE cats SET {stat}={stat}+1 WHERE cat_id=?", (cat["cat_id"],))
-    change_stones(db, cat, -cost, "тренировка", user_id, stat)
-    db.commit()
-    display_name, emoji = STAT_NAMES[stat]
-    new_value = current + 1
-    send(chat_id, f"🏋️ {emoji} {display_name.capitalize()}: {current} → {new_value}. Потрачено {cost} камушков.")
 
 
 def _handle_stone_fishing(
@@ -795,7 +741,7 @@ def handle_command(
     args: list[str],
     send: GameSender,
 ) -> bool:
-    if command not in {"cat", "rename", "task", "feed", "brush", "clean", "train", "fishing"}:
+    if command not in {"cat", "rename", "task", "feed", "brush", "clean", "fishing"}:
         return False
     chat_id = int(message["chat"]["id"])
     user_id = int(message.get("from", {}).get("id", 0))
@@ -838,7 +784,8 @@ def handle_command(
             return True
         send(
             chat_id, _cat_profile_text(db, chat_id, user_id, cat),
-            reply_markup=_cat_profile_markup(user_id, bool(cat["in_shelter"])),
+            reply_markup=_cat_profile_markup(user_id, bool(cat["in_shelter"]), chat_id),
+            auto_delete_after=CAT_SECTION_DELETE_SECONDS,
         )
     elif command == "rename":
         name = _cat_name(args)
@@ -867,6 +814,7 @@ def handle_command(
         prompt, keyboard, notices = _task_prompt(db, chat_id, user_id)
         _send_notices(send, chat_id, notices)
         extra = {"reply_markup": keyboard} if keyboard else {}
+        extra["auto_delete_after"] = CAT_SECTION_DELETE_SECONDS
         send(chat_id, prompt, **extra)
     elif command == "feed":
         _handle_feed(db, chat_id, user_id, send)
@@ -874,8 +822,6 @@ def handle_command(
         _handle_stone_fishing(db, chat_id, user_id, args, send)
     elif command in ("brush", "clean"):
         _handle_care(db, chat_id, user_id, command, send)
-    elif command == "train":
-        _handle_train(db, chat_id, user_id, args, send)
     return True
 
 
@@ -953,7 +899,7 @@ def handle_fishing_callback(
             _send_notices(send, chat_id, task_notices)
         else:
             text = _cat_profile_text(db, chat_id, user_id, cat)
-            back_markup = _cat_profile_markup(user_id, bool(cat["in_shelter"]))
+            back_markup = _cat_profile_markup(user_id, bool(cat["in_shelter"]), chat_id)
         edit_message(
             chat_id, message_id,
             f"{text}\n\n{body}\nСегодня: {'попытка использована' if claimed else 'попытка доступна'}.",
@@ -994,10 +940,17 @@ def handle_cat_callback(
         return True
     _send_notices(send, chat_id, notices)
 
-    if int(cat["in_shelter"] or 0) and section not in {"profile", "rescue"}:
+    if int(cat["in_shelter"] or 0) and section not in {"profile", "tasks", "rescue", "2d"}:
         answer_callback(query_id, "Котик в приюте. Доступны рыбалка, «Динамит» и выкуп.")
         return True
 
+    if section == "2d":
+        send(
+            chat_id,
+            "🐾 Чтобы открыть 2D-котика, настрой Mini App в BotFather и укажи адрес страницы /miniapp на своём HTTPS-хостинге.",
+        )
+        answer_callback(query_id, "Нужно подключить Mini App в BotFather.")
+        return True
     if section == "stones":
         entries = db.execute(
             "SELECT delta,source,details FROM stone_ledger WHERE chat_id=? AND user_id=? "
@@ -1020,7 +973,7 @@ def handle_cat_callback(
         return True
     elif section == "profile":
         text = _cat_profile_text(db, chat_id, user_id, cat)
-        edit_message(chat_id, message_id, text, _cat_profile_markup(user_id, bool(cat["in_shelter"])))
+        edit_message(chat_id, message_id, text, _cat_profile_markup(user_id, bool(cat["in_shelter"]), chat_id))
         answer_callback(query_id, "Карточка котика")
         return True
     elif section == "rescue":
@@ -1040,7 +993,7 @@ def handle_cat_callback(
         fresh_cat = _current_cat(db, chat_id, user_id)
         edit_message(
             chat_id, message_id, _cat_profile_text(db, chat_id, user_id, fresh_cat),
-            _cat_profile_markup(user_id, False),
+            _cat_profile_markup(user_id, False, chat_id),
         )
         answer_callback(query_id, f"Котик вернулся! Настроение 3/{MAX_MOOD}.")
         return True
@@ -1283,20 +1236,3 @@ def record_group_message(
         send(chat_id, f"📅 {cat['name']} выполнил недельное задание! Награда добавлена.")
 
 
-def award_minigame_win(db: sqlite3.Connection, chat_id: int, user_id: int) -> bool:
-    """Reward the first game win of the day; the future mini-game handler can call this."""
-    cat, daily, _ = _prepare_cat(db, chat_id, user_id)
-    if not cat:
-        return False
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS cat_game_rewards (cat_id INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY(cat_id,day))"
-    )
-    try:
-        db.execute(
-            "INSERT INTO cat_game_rewards(cat_id,day) VALUES(?,?)",
-            (cat["cat_id"], daily["day"]),
-        )
-    except sqlite3.IntegrityError:
-        return False
-    _add_progress(db, cat, xp=1, stones=1, stone_source="победа в мини-игре", actor_id=user_id)
-    return True

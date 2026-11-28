@@ -268,6 +268,19 @@ def schedule_auto_delete(
     db.commit()
 
 
+def extend_auto_delete(
+    db: sqlite3.Connection, chat_id: int, message_id: int, delete_after: int
+) -> None:
+    if int(chat_id) >= 0 or int(message_id) <= 0 or int(delete_after) <= 0:
+        return
+    db.execute(
+        "INSERT INTO auto_delete_messages(chat_id,message_id,delete_at,attempts) VALUES(?,?,?,0) "
+        "ON CONFLICT(chat_id,message_id) DO UPDATE SET delete_at=excluded.delete_at,attempts=0",
+        (int(chat_id), int(message_id), int(time.time()) + int(delete_after)),
+    )
+    db.commit()
+
+
 def process_due_auto_deletes(db: sqlite3.Connection, now: int | None = None) -> None:
     now = int(time.time()) if now is None else int(now)
     rows = db.execute(
@@ -982,7 +995,6 @@ def handle_stats(
         ).fetchone()
         return (
             f"📊 <b>Статистика {html.escape(str(cat['name']))}</b>\n"
-            f"Уровень: {cat['level']} · XP: {cat['total_xp']} всего\n"
             f"Сообщений учтено: {activity['messages']}\n"
             f"Заданий по уходу выполнено: {activity['tasks']}\n"
             f"Активных предупреждений: {warning_count(db, chat_id, user_id)}"
@@ -1116,16 +1128,19 @@ def handle_group_command(
             "<code>/cat ИМЯ</code> — создать котика. <code>/cat</code> открывает карточку с балансом, статистикой и кнопками. Без котика обычные сообщения не попадут в чат.\n"
             "<code>/rename Имя</code> — сменить имя за 10 камушков. <code>/task</code> — задания; выполняй их кнопкой.\n"
             "<code>/feed</code> — рыбка восстанавливает до 3 настроения (до 4 с мини-котёнком средней редкости). При полном настроении рыбка сохраняется, кроме задания на кормление.\n"
-            "<code>/fishing</code> — раз в день шанс 70% поймать 1 камушек. Кнопка есть в карточке и заданиях.\n"
+            "<code>/fishing</code> — раз в день шанс 70% поймать 1 камушек. Кнопка рыбалки находится в разделе «Задания».\n"
             "За 10 и 20 обычных сообщений за день начисляется по камушку; максимум 2. Команды не считаются. Каждые 5 сообщений дают рыбку, максимум 3 за день.\n"
             "Настроение — 9 пунктов; пропуск кормления снижает его на 3. На нуле бот предупредит хозяина, а через сутки без кормления котик попадёт в приют. Выкуп — 3 камушка; пока котик в приюте, доступны только рыбалка и «Динамит».",
             "🛒 <b>Предметы, отношения и игры</b>\n"
             "Кнопка «Магазин» в <code>/cat</code> показывает карточки товаров: автокормушка — 25, грабёж — 15, расследование — 7 камушков. <code>/use feeder</code> загружает до 3 рыбок в автокормушку.\n"
-            "Грабёж раз в 7 дней: в личке с ботом выбери цель; шанс успеха — 70%, добыча — 20% камушков (до 200) и до одной рыбки. Расследовать кражу можно в течение суток; шанс — 50%, при успехе добыча возвращается и виновник платит до 4 камушков.\n"
+            "Грабёж раз в 7 дней: в личке с ботом выбери цель; при успехе 70% котик заберёт 40% её камушков, максимум 50, и до одной рыбки. Если котика обокрали, то ты в течение суток можешь нанять адвоката для раскрытия. Шанс раскрытия — 50%; при успехе украденное вернётся, виновник получит штраф до 4 камушков и запрет на грабёж на 7 дней.\n"
             "<code>/kiss</code>, <code>/hug</code>, <code>/relationship</code>, <code>/jealous</code>, <code>/breakup</code> — отношения. <code>/marry</code>, <code>/family</code>, <code>/divorce</code> — брак и мини-котята.\n"
             "<code>/play</code> — меню крестиков-ноликов, котогонки, логической дуэли и бесплатного «Динамита». Динамит: поле 4×4, 2 бомбы, открой 5 безопасных клеток; одна попытка в день, победа даёт камушек. В меню показаны король мини-игр недели и рекорд за всё время.\n"
+            "<code>!кинуть @ник</code> (или ответом) — снежок: лапки 40%, тело 40%, голова 20%. <code>!поцеловать @ник</code> — то же действие отношений, что и <code>/kiss</code>. Регистр букв не важен; можно писать и без <code>!</code>.\n"
+            "<code>!шипперим @ник1 @ник2</code>, <code>!шип @ник</code> или <code>!шип меня</code> — шуточный шиппинг. <code>!кусь @ник</code> — сделать кусь. Можно ответить на сообщение участника.\n"
+            "<code>!Погода город</code> — прогноз на сегодня и завтра; <code>!гадание</code> — случайное предсказание на 2027 год.\n"
             "<code>/weekly</code> — недельное задание. <code>/leaderboard</code> — рейтинг за всё время. Недельные задания напоминаются в 10:00 и 20:00 по Екатеринбургу.\n"
-            "<code>/give</code> / <code>/take</code> — выдать или изъять камушки (админ); <code>/stonelog</code> — журнал. Сообщения бота обычно удаляются примерно через 40 секунд.",
+            "<code>/give</code> / <code>/take</code> — выдать или изъять камушки (админ); <code>/stonelog</code> — журнал. Сообщения бота обычно удаляются через 40 секунд, а карточка котика и её разделы — через 1,5 минуты после последнего нажатия.",
         )
         for section in help_sections:
             send_message(chat_id, section, parse_mode="HTML")
@@ -1472,6 +1487,20 @@ def handle_group_command(
 def handle_update(db: sqlite3.Connection, update: dict[str, Any], bot_username: str) -> None:
     callback = update.get("callback_query")
     if callback:
+        callback_data = str(callback.get("data", ""))
+        callback_parts = callback_data.split(":")
+        owner_index = {"cat": 2, "fish": 1, "shop": 2, "care": 1}.get(callback_parts[0])
+        try:
+            callback_owner = int(callback_parts[owner_index]) if owner_index is not None else None
+        except (IndexError, ValueError):
+            callback_owner = None
+        if callback_owner == int(callback.get("from", {}).get("id", 0)):
+            callback_message = callback.get("message", {})
+            callback_chat_id = int(callback_message.get("chat", {}).get("id", 0))
+            callback_message_id = int(callback_message.get("message_id", 0))
+            extend_auto_delete(
+                db, callback_chat_id, callback_message_id, game.CAT_SECTION_DELETE_SECONDS,
+            )
         answer_callback = lambda query_id, text: api(
             "answerCallbackQuery",
             {"callback_query_id": query_id, "text": text, "show_alert": False},
@@ -1560,7 +1589,7 @@ def handle_update(db: sqlite3.Connection, update: dict[str, Any], bot_username: 
         return
     if user:
         activity_at = None
-        if game.is_activity_message(message):
+        if game.is_activity_message(message) and not social_game.is_fun_text_command(text):
             try:
                 activity_at = int(message.get("date", time.time()))
             except (TypeError, ValueError):
@@ -1596,6 +1625,16 @@ def handle_update(db: sqlite3.Connection, update: dict[str, Any], bot_username: 
                     int(message.get("message_id", 0)),
                     AUTO_DELETE_DELAY_SECONDS,
                 )
+    elif social_game.is_fun_text_command(text):
+        try:
+            social_game.handle_fun_text_message(db, message, send_message)
+        finally:
+            schedule_auto_delete(
+                db,
+                int(chat["id"]),
+                int(message.get("message_id", 0)),
+                AUTO_DELETE_DELAY_SECONDS,
+            )
     else:
         game.record_group_message(db, message, send_message)
         social_game.handle_logic_answer(db, message, send_message, edit_game_message)
@@ -1612,6 +1651,7 @@ def main() -> None:
     bot_username = me.get("username", "")
     if not bot_username:
         raise SystemExit("Telegram did not return a bot username.")
+    game.set_bot_username(bot_username)
     api(
         "setMyCommands",
         {
@@ -1657,7 +1697,6 @@ def main() -> None:
                 {"command": "task", "description": "Задание котика и кнопка действия"},
                 {"command": "feed", "description": "Покормить котика рыбкой"},
                 {"command": "fishing", "description": "Попробовать поймать камушек раз в день"},
-                {"command": "train", "description": "Прокачать характеристику за камушки"},
                 {"command": "modadd", "description": "Назначить модератора (ответом на сообщение)"},
                 {"command": "modremove", "description": "Снять роль модератора"},
                 {"command": "mods", "description": "Показать список модераторов"},
