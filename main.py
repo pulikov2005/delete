@@ -3,8 +3,10 @@
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
+import sqlite3
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -16,7 +18,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 
 import game
-from bot import TOKEN, connect_db, main as run_bot
+from bot import DB_PATH, TOKEN, main as run_bot
 
 
 @asynccontextmanager
@@ -74,8 +76,13 @@ async def miniapp_cat(request: Request) -> dict[str, object]:
     except (ValueError, AttributeError):
         raise HTTPException(status_code=400, detail="Не удалось прочитать запрос.") from None
     user_id, chat_id = _validated_miniapp_data(init_data)
-    db = connect_db()
+    db: sqlite3.Connection | None = None
     try:
+        # The polling worker already performs schema setup at startup. Keep this
+        # request read-only so opening the Mini App never runs migrations.
+        db = sqlite3.connect(str(DB_PATH), timeout=10)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA query_only=ON")
         cat = game._current_cat(db, chat_id, user_id)
         if not cat:
             raise HTTPException(status_code=404, detail="В этой беседе у тебя пока нет котика.")
@@ -95,8 +102,17 @@ async def miniapp_cat(request: Request) -> dict[str, object]:
             "in_shelter": bool(cat["in_shelter"]),
             "appearance_seed": int(cat["cat_id"]),
         }
+    except HTTPException:
+        raise
+    except Exception:
+        logging.exception("Mini App failed to load a cat for user %s in chat %s", user_id, chat_id)
+        raise HTTPException(
+            status_code=500,
+            detail="Не удалось загрузить котика. Попробуй ещё раз; если ошибка повторится, сообщи администратору.",
+        ) from None
     finally:
-        db.close()
+        if db is not None:
+            db.close()
 
 
 @app.get("/")

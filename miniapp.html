@@ -194,7 +194,13 @@
           headers: {"Content-Type":"application/json"},
           body: JSON.stringify({init_data: tg.initData})
         });
-        const data = await response.json();
+        const raw = await response.text();
+        let data;
+        try {
+          data = JSON.parse(raw);
+        } catch (_) {
+          throw new Error(`Сервер не смог загрузить котика (ошибка ${response.status}). Попробуй ещё раз; если повторится — сообщи администратору.`);
+        }
         if (!response.ok) throw new Error(data.detail || "Не удалось загрузить котика.");
         const art = renderCat(data);
         document.getElementById("cat-art").innerHTML = art.svg;
