@@ -91,13 +91,13 @@ FORTUNES_2027 = (
 )
 
 ITEMS = {
-    "feeder": ("Автокормушка", 25, "постоянный предмет"),
+    "feeder": ("Автокормушка", 25, "кормит котика до трёх дней"),
     "robbery": ("Устроить грабёж", ROBBERY_COST, "одна попытка"),
     "investigation": ("Провести расследование", INVESTIGATION_COST, "одна попытка"),
 }
 ITEM_INFO = {
-    "feeder": "Постоянная. Загрузи командой /use feeder: вмещает до 3 рыбок и автоматически кормит котика одной рыбкой, если ты забыл покормить его за день.",
-    "robbery": "Раз в неделю можно кого-то обокрасть. При успехе (70%) котик заберёт 40% его камушков — максимум 50 — и до одной рыбки. Но учти: тебя могут поймать!",
+    "feeder": "Помогает кормить котика 3 дня без твоего присутствия. Пополнить кормушку можно рыбками через инвентарь.",
+    "robbery": "Раз в неделю можно кого-то обокрасть. При успехе (70%) котик заберёт 40% его камушков — максимум 50 — и до одной рыбки. Но учти: тебя могут поймать! Для полной анонимности покупка и выбор цели проходят в личке с ботом.",
     "investigation": "Обокрали, да? Вот шпана нынче пошла! Я могу предложить тебе своего хорошего адвоката… Возможно, он сможет помочь. В течение суток после кражи шанс раскрыть её — 50%. При успехе украденное вернётся, а виновник получит штраф до 4 камушков и запрет на грабёж на 7 дней.",
 }
 ITEM_ALIASES = {
@@ -347,7 +347,8 @@ def setup_db(db: sqlite3.Connection) -> None:
             item_key TEXT NOT NULL,
             created_at INTEGER NOT NULL,
             expires_at INTEGER NOT NULL,
-            status TEXT NOT NULL DEFAULT 'pending'
+            status TEXT NOT NULL DEFAULT 'pending',
+            paid INTEGER NOT NULL DEFAULT 1
         );
         CREATE TABLE IF NOT EXISTS theft_events (
             event_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -359,7 +360,9 @@ def setup_db(db: sqlite3.Connection) -> None:
             stolen_stones INTEGER NOT NULL,
             stolen_fish INTEGER NOT NULL,
             created_at INTEGER NOT NULL,
-            status TEXT NOT NULL DEFAULT 'pending'
+            status TEXT NOT NULL DEFAULT 'pending',
+            announce_at INTEGER NOT NULL DEFAULT 0,
+            announced INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS robbery_cooldowns (
             chat_id INTEGER NOT NULL,
@@ -376,6 +379,17 @@ def setup_db(db: sqlite3.Connection) -> None:
         """
     )
     ttt_columns = {row["name"] for row in db.execute("PRAGMA table_info(ttt_games)").fetchall()}
+    crime_columns = {row["name"] for row in db.execute("PRAGMA table_info(crime_sessions)").fetchall()}
+    for column, definition in (("paid", "INTEGER NOT NULL DEFAULT 1"),):
+        if column not in crime_columns:
+            db.execute(f"ALTER TABLE crime_sessions ADD COLUMN {column} {definition}")
+    theft_columns = {row["name"] for row in db.execute("PRAGMA table_info(theft_events)").fetchall()}
+    for column, definition in (
+        ("announce_at", "INTEGER NOT NULL DEFAULT 0"),
+        ("announced", "INTEGER NOT NULL DEFAULT 0"),
+    ):
+        if column not in theft_columns:
+            db.execute(f"ALTER TABLE theft_events ADD COLUMN {column} {definition}")
     if "board_size" not in ttt_columns:
         db.execute("ALTER TABLE ttt_games ADD COLUMN board_size INTEGER NOT NULL DEFAULT 3")
     if "board_message_id" not in ttt_columns:
@@ -484,7 +498,7 @@ def weekly_status(db: sqlite3.Connection, chat_id: int, user_id: int) -> str:
     title = WEEKLY_QUESTS[str(quest["kind"])][0]
     progress = min(int(quest["progress"]), int(quest["target"]))
     state = "✅ выполнено" if quest["completed"] else f"{progress}/{quest['target']}"
-    stones = 10 + (2 if cat["personality"] == "Упорный" else 0)
+    stones = 10
     return (
         f"📅 Недельное задание: {title} — {state}.\n"
         f"Награда: +{stones} камушков. Сброс — в понедельник."
@@ -557,9 +571,8 @@ def record_weekly_event(
         )
         if newly_completed:
             fresh_cat = db.execute("SELECT * FROM cats WHERE cat_id=?", (cat_id,)).fetchone()
-            extra_stones = 2 if fresh_cat["personality"] == "Упорный" else 0
             game._add_progress(
-                db, fresh_cat, xp=0, stones=10 + extra_stones,
+                db, fresh_cat, xp=0, stones=10,
                 stone_source="недельное задание", actor_id=int(fresh_cat["user_id"]),
             )
             db.execute(
@@ -572,7 +585,7 @@ def record_weekly_event(
 
 def leaderboard(db: sqlite3.Connection, chat_id: int) -> str:
     rows = db.execute(
-        "SELECT c.name,c.user_id,c.personality,"
+        "SELECT c.name,c.user_id,"
         "COALESCE(SUM(s.points),0) AS points,COALESCE(SUM(s.messages),0) AS messages,"
         "COALESCE(SUM(s.care_done),0) AS care_done,COALESCE(SUM(s.games_played),0) AS games_played "
         "FROM cats c LEFT JOIN weekly_stats s ON s.cat_id=c.cat_id AND s.chat_id=c.chat_id "
@@ -590,8 +603,7 @@ def leaderboard(db: sqlite3.Connection, chat_id: int) -> str:
         f"{medals[index] if index < 3 else f'{index + 1}.'} "
         f"<a href=\"tg://user?id={int(row['user_id'])}\">{html.escape(str(row['name']))}</a> — "
         f"{row['points']} очк. · "
-        f"{row['messages']} сообщ. · уход {row['care_done']} · игр {row['games_played']} · "
-        f"{row['personality']}"
+        f"{row['messages']} сообщ. · уход {row['care_done']} · игр {row['games_played']}"
         for index, row in enumerate(rows)
     )
     return "\n".join(lines)
@@ -1638,7 +1650,7 @@ def _relationship_command(
             send(chat_id, "Сегодня ты уже отправлял обнимашки этому котику.")
             return
         cat = _current_cat(db, chat_id, user_id)
-        boost = 12 if cat and cat["personality"] == "Ласковый" else 10
+        boost = 10
         db.execute(
             "UPDATE relationships SET trust=MIN(100,trust+?) WHERE chat_id=? AND user_a=? AND user_b=?",
             (boost, chat_id, relation["user_a"], relation["user_b"]),
@@ -1766,7 +1778,7 @@ def _purchase_item(
 ) -> str:
     title, cost, _detail = ITEMS[item_key]
     if item_key == "feeder" and _item_count(db, int(cat["cat_id"]), item_key):
-        return "У котика уже есть автокормушка. Загрузи её командой /use feeder."
+        return "У котика уже есть автокормушка. Пополнить её можно в разделе «Инвентарь» команды /cat."
     if int(cat["stones"]) < cost:
         return f"{title} стоит {cost} камушков, сейчас у котика {cat['stones']}."
     game.change_stones(db, cat, -cost, "покупка предмета", user_id, title)
@@ -1797,6 +1809,7 @@ def _shop_page(
 
 def _shop_item_page(
     db: sqlite3.Connection, cat: sqlite3.Row, user_id: int, item_key: str,
+    bot_username: str = "",
 ) -> tuple[str, dict[str, Any]]:
     title, cost, _detail = ITEMS[item_key]
     quantity = _item_count(db, int(cat["cat_id"]), item_key)
@@ -1807,12 +1820,59 @@ def _shop_item_page(
     )
     buttons: list[list[dict[str, str]]] = []
     if not (item_key == "feeder" and quantity):
-        buttons.append([{"text": f"Купить · {cost} 🪨", "callback_data": f"shop:buy:{user_id}:{item_key}"}])
+        if item_key == "robbery" and bot_username:
+            token = _create_crime_session(
+                db, int(cat["chat_id"]), user_id, item_key, paid=False,
+            )
+            buttons.append([{
+                "text": "🔒 Купить в личке с ботом",
+                "url": f"https://t.me/{bot_username}?start=crime_{token}",
+            }])
+        else:
+            buttons.append([{"text": f"Купить · {cost} 🪨", "callback_data": f"shop:buy:{user_id}:{item_key}"}])
     buttons.extend([
         [{"text": "← К предметам", "callback_data": f"shop:open:{user_id}"}],
         [{"text": "🐱 Назад к котику", "callback_data": f"cat:profile:{user_id}"}],
     ])
     return text, {"inline_keyboard": buttons}
+
+
+def _refill_feeder(db: sqlite3.Connection, cat: sqlite3.Row) -> str:
+    if not _item_count(db, int(cat["cat_id"]), "feeder"):
+        return "У котика пока нет автокормушки. Её можно купить в магазине из /cat."
+    room = max(0, 3 - int(cat["feeder_food"]))
+    load = min(room, int(cat["fish"]))
+    if load < 1:
+        if room < 1:
+            return "Автокормушка уже полная: 3/3 рыбок."
+        return "Для автокормушки нужна рыбка. Рыбки пополняются за обычные сообщения в беседе."
+    db.execute(
+        "UPDATE cats SET fish=fish-?,feeder_food=feeder_food+? WHERE cat_id=?",
+        (load, load, cat["cat_id"]),
+    )
+    db.commit()
+    return f"🤖 Автокормушка пополнена на {load} {_count_form(load, 'день', 'дня', 'дней')}: теперь в ней {int(cat['feeder_food']) + load}/3 рыбок."
+
+
+def _inventory_page(db: sqlite3.Connection, cat: sqlite3.Row, user_id: int) -> tuple[str, dict[str, Any]]:
+    rows = db.execute(
+        "SELECT item_key,quantity FROM cat_items WHERE cat_id=? AND quantity>0 ORDER BY item_key",
+        (cat["cat_id"],),
+    ).fetchall()
+    lines = [f"🎒 Инвентарь {cat['name']}", f"🐟 Рыбки: {int(cat['fish'])}/12"]
+    if rows:
+        lines.extend(f"• {ITEMS[row['item_key']][0]} × {row['quantity']}" for row in rows if row["item_key"] in ITEMS)
+    else:
+        lines.append("Пока здесь пусто.")
+    buttons: list[list[dict[str, str]]] = []
+    if _item_count(db, int(cat["cat_id"]), "feeder"):
+        lines.append(f"🤖 Автокормушка: {int(cat['feeder_food'])}/3 рыбок")
+        buttons.append([{"text": "🤖 Пополнить автокормушку", "callback_data": f"shop:refill:{user_id}"}])
+    buttons.extend([
+        [{"text": "🛒 Магазин", "callback_data": f"shop:open:{user_id}"}],
+        [{"text": "🐱 Назад к котику", "callback_data": f"cat:profile:{user_id}"}],
+    ])
+    return "\n".join(lines), {"inline_keyboard": buttons}
 
 
 def _item_command(
@@ -1855,17 +1915,7 @@ def _item_command(
         send(chat_id, "У котика нет этого предмета. Посмотри ассортимент в магазине в карточке /cat.")
         return
     if key == "feeder":
-        room = max(0, 3 - int(cat["feeder_food"]))
-        load = min(room, int(cat["fish"]))
-        if load < 1:
-            send(chat_id, "Для автокормушки нужна рыбка, а свободно в ней не больше 3 порций.")
-            return
-        db.execute(
-            "UPDATE cats SET fish=fish-?,feeder_food=feeder_food+? WHERE cat_id=?",
-            (load, load, cat["cat_id"]),
-        )
-        db.commit()
-        send(chat_id, f"🤖 Автокормушка загружена на {load} дня(дней). Она покормит котика, если ты забудешь.")
+        send(chat_id, _refill_feeder(db, cat))
         return
     if key in {"robbery", "investigation"}:
         send(chat_id, "Открой карточку /cat → Магазин и выбери предмет кнопкой.")
@@ -1905,15 +1955,63 @@ def _user_mention(db: sqlite3.Connection, chat_id: int, user_id: int) -> str:
     return f'<a href="tg://user?id={user_id}">{html.escape(str(label))}</a>'
 
 
+def _count_form(number: int, one: str, few: str, many: str) -> str:
+    last_two = number % 100
+    if 11 <= last_two <= 14:
+        return many
+    last = number % 10
+    if last == 1:
+        return one
+    if 2 <= last <= 4:
+        return few
+    return many
+
+
+def _next_theft_notice_time(now: int) -> int:
+    local_now = datetime.fromtimestamp(now, QUIZ_TIMEZONE)
+    next_notice = local_now.replace(hour=10, minute=0, second=0, microsecond=0)
+    if next_notice <= local_now:
+        next_notice += timedelta(days=1)
+    return int(next_notice.timestamp())
+
+
+def _theft_notice_text(db: sqlite3.Connection, row: sqlite3.Row) -> str:
+    victim = _user_mention(db, int(row["chat_id"]), int(row["victim_id"]))
+    if row["status"] == "revealed":
+        return f"🌙 Ночью пытались обокрасть котика {victim}, но адвокат вернул пропажу."
+    stolen: list[str] = []
+    stones = int(row["stolen_stones"])
+    fish = int(row["stolen_fish"])
+    if stones:
+        stolen.append(f"{stones} {_count_form(stones, 'камушек', 'камушка', 'камушков')}")
+    if fish:
+        stolen.append(f"{fish} {_count_form(fish, 'рыбку', 'рыбки', 'рыбок')}")
+    return f"🌙 Этой ночью обокрали котика {victim}. У него украли {' и '.join(stolen) or 'ничего'}!"
+
+
+def publish_due_theft_announcements(db: sqlite3.Connection, send: GameSender) -> None:
+    """Publish anonymous successful-theft notices at 10:00 Yekaterinburg time."""
+    rows = db.execute(
+        "SELECT * FROM theft_events WHERE announce_at>0 AND announce_at<=? AND announced=0 "
+        "ORDER BY announce_at,event_id LIMIT 100",
+        (int(time.time()),),
+    ).fetchall()
+    for row in rows:
+        send(int(row["chat_id"]), _theft_notice_text(db, row), parse_mode="HTML")
+        db.execute("UPDATE theft_events SET announced=1 WHERE event_id=?", (row["event_id"],))
+        db.commit()
+
+
 def _create_crime_session(
     db: sqlite3.Connection, chat_id: int, owner_id: int, item_key: str,
+    paid: bool = True,
 ) -> str:
     token = secrets.token_urlsafe(9)
     now = int(time.time())
     db.execute(
-        "INSERT INTO crime_sessions(token,chat_id,owner_id,item_key,created_at,expires_at,status) "
-        "VALUES(?,?,?,?,?,?,'pending')",
-        (token, chat_id, owner_id, item_key, now, now + THEFT_INVESTIGATION_SECONDS),
+        "INSERT INTO crime_sessions(token,chat_id,owner_id,item_key,created_at,expires_at,status,paid) "
+        "VALUES(?,?,?,?,?,?,'pending',?)",
+        (token, chat_id, owner_id, item_key, now, now + THEFT_INVESTIGATION_SECONDS, int(paid)),
     )
     return token
 
@@ -1933,7 +2031,44 @@ def start_crime_session(
     buttons: list[list[dict[str, str]]] = []
     if session["item_key"] == "robbery":
         rows = _eligible_robbery_targets(db, chat_id, user_id)
-        title = "🎭 Выбери цель для грабежа. Успех — 70%; попытка стоит 15 камушков."
+        if not rows:
+            db.execute("UPDATE crime_sessions SET status='cancelled' WHERE token=?", (token,))
+            if int(session["paid"]):
+                cat = _current_cat(db, chat_id, user_id)
+                if cat:
+                    game.change_stones(
+                        db, cat, ITEMS["robbery"][1], "возврат: нет доступных целей", user_id,
+                        ITEMS["robbery"][0],
+                    )
+                db.commit()
+                send(private_chat_id, "Подходящих целей нет. Камушки за покупку возвращены.")
+            else:
+                db.commit()
+                send(private_chat_id, "Сейчас нет подходящих целей. Попробуй позже из магазина беседы.")
+            return True
+        if not int(session["paid"]):
+            now = int(time.time())
+            cat = _current_cat(db, chat_id, user_id)
+            cooldown = db.execute(
+                "SELECT next_at FROM robbery_cooldowns WHERE chat_id=? AND user_id=?",
+                (chat_id, user_id),
+            ).fetchone()
+            if cooldown and int(cooldown["next_at"]) > now:
+                db.execute("UPDATE crime_sessions SET status='cancelled' WHERE token=?", (token,))
+                db.commit()
+                send(private_chat_id, "Грабёж доступен раз в 7 дней. Камушки не списаны.")
+                return True
+            if not cat or int(cat["in_shelter"] or 0) or int(cat["stones"]) < ITEMS["robbery"][1]:
+                db.execute("UPDATE crime_sessions SET status='cancelled' WHERE token=?", (token,))
+                db.commit()
+                send(private_chat_id, "Не хватает камушков или котик сейчас в приюте. Покупка не совершена.")
+                return True
+            game.change_stones(
+                db, cat, -ITEMS["robbery"][1], "покупка предмета", user_id, ITEMS["robbery"][0],
+            )
+            db.execute("UPDATE crime_sessions SET paid=1 WHERE token=?", (token,))
+            db.commit()
+        title = "🎭 Выбери цель для грабежа. Успех — 70%; попытка стоит 15 камушков. Выбор виден только тебе."
         for row in rows:
             name = str(row["username"] or row["first_name"] or row["name"])
             buttons.append([{
@@ -1952,7 +2087,7 @@ def start_crime_session(
     if not rows:
         db.execute("UPDATE crime_sessions SET status='cancelled' WHERE token=?", (token,))
         cat = _current_cat(db, chat_id, user_id)
-        if cat:
+        if cat and int(session["paid"]):
             item_key = str(session["item_key"])
             game.change_stones(
                 db, cat, ITEMS[item_key][1], "возврат: нет доступных целей", user_id,
@@ -2016,14 +2151,14 @@ def handle_crime_callback(
     if action == "cancel":
         db.execute("UPDATE crime_sessions SET status='cancelled' WHERE token=?", (token,))
         owner_cat = _current_cat(db, chat_id, user_id)
-        if owner_cat:
+        if owner_cat and int(session["paid"]):
             refund = ITEMS[str(session["item_key"])][1]
             game.change_stones(
                 db, owner_cat, refund, "возврат неиспользованного предмета", user_id,
                 ITEMS[str(session["item_key"])][0],
             )
         db.commit()
-        answer_callback(query_id, "Выбор отменён, камушки возвращены.")
+        answer_callback(query_id, "Выбор отменён." if not int(session["paid"]) else "Выбор отменён, камушки возвращены.")
         return True
     if action == "target" and session["item_key"] == "robbery":
         try:
@@ -2037,6 +2172,14 @@ def handle_crime_callback(
             (chat_id, user_id),
         ).fetchone()
         if cooldown and int(cooldown["next_at"]) > now:
+            db.execute("UPDATE crime_sessions SET status='cancelled' WHERE token=?", (token,))
+            robber_cat = _current_cat(db, chat_id, user_id)
+            if robber_cat and int(session["paid"]):
+                game.change_stones(
+                    db, robber_cat, ITEMS["robbery"][1], "возврат: грабёж уже использован", user_id,
+                    ITEMS["robbery"][0],
+                )
+            db.commit()
             answer_callback(query_id, "Грабёж доступен раз в 7 дней.")
             return True
         target = next(
@@ -2047,7 +2190,7 @@ def handle_crime_callback(
         robber = _current_cat(db, chat_id, user_id)
         if not target or not robber or int(robber["in_shelter"] or 0):
             db.execute("UPDATE crime_sessions SET status='cancelled' WHERE token=?", (token,))
-            if robber:
+            if robber and int(session["paid"]):
                 game.change_stones(
                     db, robber, ITEMS["robbery"][1], "возврат: цель недоступна", user_id,
                     ITEMS["robbery"][0],
@@ -2055,13 +2198,13 @@ def handle_crime_callback(
             db.commit()
             answer_callback(query_id, "Цель недоступна. Камушки за покупку возвращены.")
             return True
-        db.execute(
-            "INSERT INTO robbery_cooldowns(chat_id,user_id,next_at) VALUES(?,?,?) "
-            "ON CONFLICT(chat_id,user_id) DO UPDATE SET next_at=excluded.next_at",
-            (chat_id, user_id, now + ROBBERY_COOLDOWN_SECONDS),
-        )
         db.execute("UPDATE crime_sessions SET status='used' WHERE token=?", (token,))
         if random.random() >= ROBBERY_CHANCE:
+            db.execute(
+                "INSERT INTO robbery_cooldowns(chat_id,user_id,next_at) VALUES(?,?,?) "
+                "ON CONFLICT(chat_id,user_id) DO UPDATE SET next_at=excluded.next_at",
+                (chat_id, user_id, now + ROBBERY_COOLDOWN_SECONDS),
+            )
             db.commit()
             answer_callback(query_id, "Грабёж не удался. Попытка израсходована.")
             send(int(callback.get("message", {}).get("chat", {}).get("id", 0)), "🙀 План сорвался: котик ничего не украл.")
@@ -2077,9 +2220,14 @@ def handle_crime_callback(
             db.commit()
             answer_callback(query_id, "У цели нечего забрать. Камушки за покупку возвращены.")
             return True
+        db.execute(
+            "INSERT INTO robbery_cooldowns(chat_id,user_id,next_at) VALUES(?,?,?) "
+            "ON CONFLICT(chat_id,user_id) DO UPDATE SET next_at=excluded.next_at",
+            (chat_id, user_id, now + ROBBERY_COOLDOWN_SECONDS),
+        )
         game.change_stones(
-            db, target, -loot_stones, "грабёж: пропажа", user_id,
-            f"цель — {_display_user(db, chat_id, user_id)}",
+            db, target, -loot_stones, "грабёж: пропажа",
+            actor_id=0, details="ночная кража",
         )
         db.execute(
             "UPDATE cats SET fish=fish-? WHERE cat_id=?",
@@ -2087,8 +2235,9 @@ def handle_crime_callback(
         )
         db.execute(
             "INSERT INTO theft_events(chat_id,robber_id,victim_id,robber_cat_id,victim_cat_id,"
-            "stolen_stones,stolen_fish,created_at,status) VALUES(?,?,?,?,?,?,?,?,'pending')",
-            (chat_id, user_id, target_id, robber["cat_id"], target["cat_id"], loot_stones, loot_fish, now),
+            "stolen_stones,stolen_fish,created_at,status,announce_at) VALUES(?,?,?,?,?,?,?,?,'pending',?)",
+            (chat_id, user_id, target_id, robber["cat_id"], target["cat_id"], loot_stones, loot_fish,
+             now, _next_theft_notice_time(now)),
         )
         db.execute(
             "INSERT INTO target_robbery_cooldowns(chat_id,user_id,next_at) VALUES(?,?,?) "
@@ -2096,19 +2245,12 @@ def handle_crime_callback(
             (chat_id, target_id, now + ROBBERY_COOLDOWN_SECONDS),
         )
         db.commit()
-        target_name = html.escape(str(target["name"]))
-        victim_mention = _user_mention(db, chat_id, target_id)
+        private_chat_id = int(callback.get("message", {}).get("chat", {}).get("id", 0))
+        answer_callback(query_id, "План удался. В беседе об этом никто не узнает.")
         send(
-            chat_id,
-            f"😿 У котика {target_name} ({victim_mention}) пропали {loot_stones} камушков "
-            f"и {loot_fish} рыбок. Хозяин может провести расследование в магазине в течение суток.",
-            parse_mode="HTML",
-        )
-        answer_callback(query_id, f"Успех! Добыча {loot_stones} камушков и {loot_fish} рыбок пока скрыта.")
-        send(
-            int(callback.get("message", {}).get("chat", {}).get("id", 0)),
-            f"😼 Грабёж удался: добыча составила {loot_stones} камушков и {loot_fish} рыбок. "
-            "Она перейдёт котику после суток, если расследование не раскроет кражу.",
+            private_chat_id,
+            "😼 План удался. В беседе появится только анонимное сообщение в 10:00 по Екатеринбургу. "
+            "Добыча перейдёт котику через сутки, если адвокат не раскроет кражу.",
         )
         return True
     if action == "event" and session["item_key"] == "investigation":
@@ -2152,11 +2294,11 @@ def handle_crime_callback(
             )
             db.commit()
             robber_name = _user_mention(db, chat_id, int(theft["robber_id"]))
-            victim_name = _user_mention(db, chat_id, int(theft["victim_id"]))
             send(
-                chat_id,
-                f"🕵️ Расследование раскрыто! Котик {robber_name} украл у {victim_name}. "
-                f"Добыча возвращена, штраф: {fine} камушка. Грабёж закрыт на 7 дней. Ну и ловкач!",
+                int(callback.get("message", {}).get("chat", {}).get("id", 0)),
+                f"🕵️ Адвокат раскрыл кражу: это был котик {robber_name}. Добыча вернулась, "
+                f"штраф — {fine} {_count_form(fine, 'камушек', 'камушка', 'камушков')}; "
+                "грабёж для него закрыт на 7 дней. В беседе имя не появится.",
                 parse_mode="HTML",
             )
             answer_callback(query_id, "Кража раскрыта, добыча возвращена!")
@@ -2215,35 +2357,38 @@ def handle_shop_callback(
     if int(cat["in_shelter"] or 0):
         answer_callback(query_id, "Магазин откроется после выкупа котика из приюта.")
         return True
+    if action == "inventory":
+        text, markup = _inventory_page(db, cat, user_id)
+        edit_message(chat_id, message_id, text, markup)
+        answer_callback(query_id, "Инвентарь")
+        return True
+    if action == "refill":
+        result = _refill_feeder(db, cat)
+        cat = game._current_cat(db, chat_id, user_id)
+        text, markup = _inventory_page(db, cat, user_id)
+        edit_message(chat_id, message_id, f"{result}\n\n{text}", markup)
+        answer_callback(query_id, result[:190])
+        return True
     if action == "buy":
         if item_key not in ITEMS:
             answer_callback(query_id, "Неизвестный товар.")
             return True
-        if item_key in {"robbery", "investigation"}:
+        if item_key == "robbery":
+            answer_callback(query_id, "Открой карточку «Устроить грабёж» и нажми «Купить в личке с ботом».")
+            return True
+        if item_key == "investigation":
             cost = ITEMS[item_key][1]
-            now = int(time.time())
             if int(cat["stones"]) < cost:
                 answer_callback(query_id, f"Не хватает камушков: нужно {cost}.")
                 return True
-            if item_key == "robbery":
-                cooldown = db.execute(
-                    "SELECT next_at FROM robbery_cooldowns WHERE chat_id=? AND user_id=?",
-                    (chat_id, user_id),
-                ).fetchone()
-                if cooldown and int(cooldown["next_at"]) > now:
-                    answer_callback(query_id, "Грабёж доступен раз в 7 дней.")
-                    return True
-                if not _eligible_robbery_targets(db, chat_id, user_id, now):
-                    answer_callback(query_id, "Нет доступных участников, у которых можно что-то украсть.")
-                    return True
-            elif not _pending_thefts(db, chat_id, user_id, now):
+            if not _pending_thefts(db, chat_id, user_id):
                 answer_callback(query_id, "За последние сутки у твоего котика не было краж.")
                 return True
             game.change_stones(db, cat, -cost, "покупка предмета", user_id, ITEMS[item_key][0])
             token = _create_crime_session(db, chat_id, user_id, item_key)
             db.commit()
             cat = game._current_cat(db, chat_id, user_id)
-            detail_text, detail_markup = _shop_item_page(db, cat, user_id, item_key)
+            detail_text, detail_markup = _shop_item_page(db, cat, user_id, item_key, bot_username)
             edit_message(chat_id, message_id, f"✅ Предмет оплачен.\n\n{detail_text}", detail_markup)
             private = db.execute("SELECT chat_id FROM private_chats WHERE user_id=?", (user_id,)).fetchone()
             if private:
@@ -2269,7 +2414,8 @@ def handle_shop_callback(
         if item_key not in ITEMS:
             answer_callback(query_id, "Неизвестный товар.")
             return True
-        text, markup = _shop_item_page(db, cat, user_id, item_key)
+        text, markup = _shop_item_page(db, cat, user_id, item_key, bot_username)
+        db.commit()
         edit_message(chat_id, message_id, text, markup)
         answer_callback(query_id, "Описание предмета")
         return True
@@ -3203,6 +3349,18 @@ def _logic_choices(question: str, answers: list[str], entry: dict[str, Any] | No
     return fallback
 
 
+def _logic_prompt_text(
+    question: str, answers: list[str], entry: dict[str, Any] | None, round_index: int,
+) -> str:
+    choices = _logic_choices(question, answers, entry)
+    options = "\n".join(f"{index + 1}. {choice}" for index, choice in enumerate(choices))
+    return (
+        f"💡 Раунд {round_index}/5\n❔ {question}\n\n"
+        f"Варианты ответа:\n{options}\n\n"
+        "Нажми номер варианта или напиши ответ в чат. Очко получает первый верно ответивший."
+    )
+
+
 def _logic_markup(row: sqlite3.Row) -> dict[str, Any]:
     question_set = json.loads(str(row["questions_json"]))
     index = max(0, int(row["round_index"]) - 1)
@@ -3213,8 +3371,8 @@ def _logic_markup(row: sqlite3.Row) -> dict[str, Any]:
     rows = []
     for start in range(0, len(choices), 2):
         rows.append([
-            {"text": choice, "callback_data": f"lg:{row['logic_id']}:{choice_index}"}
-            for choice_index, choice in list(enumerate(choices))[start:start + 2]
+            {"text": str(choice_index + 1), "callback_data": f"lg:{row['logic_id']}:{choice_index}"}
+            for choice_index, _choice in list(enumerate(choices))[start:start + 2]
         ])
     return _play_keyboard(rows)
 
@@ -3412,7 +3570,7 @@ def _handle_join_lobby(
         _edit_game_message(
             edit_message, chat_id, message_id,
             f"💡 Логическая дуэль · раунд 1/5\nСтавка: {stake} камушков с каждого.\n"
-            f"❔ {question}\n\nВыбери ответ кнопкой или напиши его в чат. Очко получает первый верно ответивший.",
+            + _logic_prompt_text(question, answers, question_set[0], 1),
             _logic_markup(game_row) if game_row else {"inline_keyboard": []},
         )
     answer_callback(query_id, "Игра началась!")
@@ -3675,8 +3833,8 @@ def handle_logic_answer(
         edit_message(
             chat_id, int(row["message_id"] or 0),
             f"✅ Раунд {round_index}/5 завершён: {_display_user(db, chat_id, user_id)} получает очко.\n"
-            f"Счёт: {score_a}:{score_b}\n\n💡 Раунд {next_round}/5\n❔ {next_question['question']}\n\n"
-            "Выбери ответ кнопкой или напиши его в чат. Очко получает первый верно ответивший.",
+            f"Счёт: {score_a}:{score_b}\n\n"
+            + _logic_prompt_text(next_question["question"], next_answers, next_question, next_round),
             _logic_markup(db.execute("SELECT * FROM logic_games WHERE logic_id=?", (row["logic_id"],)).fetchone()),
         )
     return True

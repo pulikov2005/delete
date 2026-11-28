@@ -23,14 +23,6 @@ RENAME_COST = 10
 SHELTER_GRACE_SECONDS = 24 * 60 * 60
 SHELTER_RESCUE_COST = 3
 BOT_USERNAME = ""
-PERSONALITIES = ("Любознательный", "Игривый", "Ласковый", "Шустрый", "Упорный")
-PERSONALITY_HINTS = {
-    "Любознательный": "обожает задачки и загадки",
-    "Игривый": "любит игры и приключения",
-    "Ласковый": "сильнее укрепляет доверие объятиями",
-    "Шустрый": "любит скорость и приключения",
-    "Упорный": "получает дополнительную награду за недельное задание",
-}
 
 COLORS = ("рыжий", "серый", "чёрный", "белый", "полосатый", "трёхцветный", "кремовый")
 LEGACY_NAMES = {
@@ -173,7 +165,7 @@ def setup_db(db: sqlite3.Connection) -> None:
     for row in old_personalities:
         db.execute(
             "UPDATE cats SET personality=? WHERE cat_id=?",
-            (random.choice(PERSONALITIES), row["cat_id"]),
+            ("Любознательный", row["cat_id"]),
         )
     if "status" in columns:
         db.execute("UPDATE cats SET status='alive'")
@@ -257,10 +249,9 @@ def _new_cat(
         (chat_id, user_id),
     ).fetchone()[0]
     color = random.choice(COLORS)
-    personality = random.choice(PERSONALITIES)
     cursor = db.execute(
-        "INSERT INTO cats(chat_id,user_id,serial,name,color,personality,adopted_on) VALUES(?,?,?,?,?,?,?)",
-        (chat_id, user_id, serial, name, color, personality, adopted_on.isoformat()),
+        "INSERT INTO cats(chat_id,user_id,serial,name,color,adopted_on) VALUES(?,?,?,?,?,?)",
+        (chat_id, user_id, serial, name, color, adopted_on.isoformat()),
     )
     cat_id = int(cursor.lastrowid)
     _daily(db, cat_id, adopted_on)
@@ -543,7 +534,6 @@ def _cat_profile_text(
     return (
         f"🐱 {cat['name']} — твой {cat['color']} котик №{cat['serial']}\n"
         f"👤 Хозяин: {owner_name}\n"
-        f"Характер: {cat['personality']} — {PERSONALITY_HINTS.get(cat['personality'], 'особый нрав')}\n"
         f"Настроение: {cat['mood']}/{max_mood} | 🐟 Рыбки: {cat['fish']} | 🪨 Камушки: {cat['stones']}\n"
         f"💬 Сообщений: {message_count}\n"
         f"{mood_note_line}\n"
@@ -578,6 +568,7 @@ def _cat_profile_markup(
     return {"inline_keyboard": [
         [_cat_2d_button(chat_id, user_id)],
         [{"text": "🪨 История камушков", "callback_data": f"cat:stones:{user_id}"}],
+        [{"text": "🎒 Инвентарь", "callback_data": f"shop:inventory:{user_id}"}],
         [{"text": "📅 Задания", "callback_data": f"cat:tasks:{user_id}"}],
         [{"text": "🛒 Магазин", "callback_data": f"shop:open:{user_id}"}],
     ]}

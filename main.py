@@ -93,7 +93,6 @@ async def miniapp_cat(request: Request) -> dict[str, object]:
         return {
             "name": cat["name"],
             "color": cat["color"],
-            "personality": cat["personality"],
             "mood": int(cat["mood"]),
             "max_mood": game.MAX_MOOD,
             "fish": int(cat["fish"]),

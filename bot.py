@@ -408,6 +408,18 @@ def mention(user: dict[str, Any]) -> str:
     return f'<a href="tg://user?id={int(user["id"])}">{name}</a>'
 
 
+def russian_count(number: int, one: str, few: str, many: str) -> str:
+    last_two = number % 100
+    if 11 <= last_two <= 14:
+        return many
+    last = number % 10
+    if last == 1:
+        return one
+    if 2 <= last <= 4:
+        return few
+    return many
+
+
 def parse_command(text: str) -> tuple[str, list[str]] | None:
     text = text.strip()
     if not text.startswith("/"):
@@ -1125,15 +1137,15 @@ def handle_group_command(
             "<code>/stats</code> — общая статистика; ответь на сообщение или укажи @username для статистики участника.\n"
             "<code>/modadd</code> / <code>/modremove</code> — назначить или снять роль модератора; <code>/mods</code> — список.",
             "🐱 <b>Котик и камушки</b>\n"
-            "<code>/cat ИМЯ</code> — создать котика. <code>/cat</code> открывает карточку с балансом, статистикой и кнопками. Без котика обычные сообщения не попадут в чат.\n"
+            "<code>/cat ИМЯ</code> — создать котика. <code>/cat</code> открывает карточку с балансом, статистикой, инвентарём и магазином. Без котика обычные сообщения не попадут в чат.\n"
             "<code>/rename Имя</code> — сменить имя за 10 камушков. <code>/task</code> — задания; выполняй их кнопкой.\n"
             "<code>/feed</code> — рыбка восстанавливает до 3 настроения (до 4 с мини-котёнком средней редкости). При полном настроении рыбка сохраняется, кроме задания на кормление.\n"
             "<code>/fishing</code> — раз в день шанс 70% поймать 1 камушек. Кнопка рыбалки находится в разделе «Задания».\n"
             "Обычные сообщения учитываются в статистике и дают рыбок: по одной за каждые 5 сообщений, максимум 3 за день. Камушки за сообщения не начисляются.\n"
             "Настроение — 9 пунктов; пропуск кормления снижает его на 3. На нуле бот предупредит хозяина, а через сутки без кормления котик попадёт в приют. Выкуп — 3 камушка; пока котик в приюте, доступны только рыбалка и «Динамит».",
             "🛒 <b>Предметы, отношения и игры</b>\n"
-            "Кнопка «Магазин» в <code>/cat</code> показывает карточки товаров: автокормушка — 25, грабёж — 15, расследование — 7 камушков. <code>/use feeder</code> загружает до 3 рыбок в автокормушку.\n"
-            "Грабёж раз в 7 дней: в личке с ботом выбери цель; при успехе 70% котик заберёт 40% её камушков, максимум 50, и до одной рыбки. Если котика обокрали, то ты в течение суток можешь нанять адвоката для раскрытия. Шанс раскрытия — 50%; при успехе украденное вернётся, виновник получит штраф до 4 камушков и запрет на грабёж на 7 дней.\n"
+            "Кнопка «Магазин» в <code>/cat</code> показывает карточки товаров: автокормушка — 25, грабёж — 15, расследование — 7 камушков. Пополни автокормушку рыбками через кнопку «Инвентарь» в <code>/cat</code>.\n"
+            "Грабёж раз в 7 дней: покупка и выбор цели проходят в личке с ботом и не видны беседе; при успехе 70% котик заберёт 40% её камушков, максимум 50, и до одной рыбки. Анонимное сообщение о пропаже появится в беседе в 10:00 по Екатеринбургу. Если котика обокрали, то ты в течение суток можешь нанять адвоката для раскрытия. Шанс раскрытия — 50%; при успехе украденное вернётся, виновник получит штраф до 4 камушков и запрет на грабёж на 7 дней. Имя вора сообщается владельцу в личке.\n"
             "<code>/kiss</code>, <code>/hug</code>, <code>/relationship</code>, <code>/jealous</code>, <code>/breakup</code> — отношения. <code>/marry</code>, <code>/family</code>, <code>/divorce</code> — брак и мини-котята.\n"
             "<code>/play</code> — меню крестиков-ноликов, котогонки, логической дуэли и бесплатного «Динамита». Динамит: поле 4×4, 2 бомбы, открой 5 безопасных клеток; одна попытка в день, победа даёт камушек. В меню показаны король мини-игр недели и рекорд за всё время.\n"
             "<code>!кинуть @ник</code> (или ответом) — снежок: лапки 40%, тело 40%, голова 20%. <code>!поцеловать @ник</code> — то же действие отношений, что и <code>/kiss</code>. Регистр букв не важен; можно писать и без <code>!</code>.\n"
@@ -1202,9 +1214,14 @@ def handle_group_command(
             send_message(chat_id, f"Нельзя изъять {amount}: у котика только {int(cat['stones'])} камушков.")
             return
         db.commit()
-        verb = "выдал" if delta > 0 else "изъял"
         balance = int(cat["stones"]) + delta
-        send_message(chat_id, f"🪨 Администратор {verb} {amount} камушков у {mention(target)}. Баланс: {balance}.", parse_mode="HTML")
+        amount_noun = russian_count(amount, "камушек", "камушка", "камушков")
+        target_name = mention(target)
+        if delta > 0:
+            message_text = f"🪨 Администратор {mention(user)} выдал {target_name} {amount} {amount_noun}. Баланс: {balance}."
+        else:
+            message_text = f"🪨 Администратор {mention(user)} изъял у {target_name} {amount} {amount_noun}. Баланс: {balance}."
+        send_message(chat_id, message_text, parse_mode="HTML")
         return
 
     if command == "stonelog":
@@ -1717,6 +1734,7 @@ def main() -> None:
                 try:
                     game.process_cat_daily_statuses(db, send_message)
                     social_game.resolve_expired_thefts(db, send_message)
+                    social_game.publish_due_theft_announcements(db, send_message)
                 except Exception:
                     logging.exception("Could not process cat care or pending thefts")
             try:

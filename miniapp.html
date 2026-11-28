@@ -116,19 +116,30 @@
     function renderCat(cat) {
       const random = rngFor(cat.appearance_seed);
       const coats = {
-        "рыжий":"#dc8a45", "серый":"#9298a0", "чёрный":"#46434d",
-        "белый":"#f0e9dd", "полосатый":"#ad7950", "трёхцветный":"#e6c18f", "кремовый":"#e6c896"
+        "рыжий":["#d87937", "#e89a4e", "#c96d35"], "серый":["#9298a0", "#7f858e", "#a6a8aa"],
+        "чёрный":["#403a42", "#51464a", "#302c35"], "белый":["#eee6d9", "#f7f0e5", "#ded7cf"],
+        "полосатый":["#ad7950", "#bd8b60", "#916448"], "трёхцветный":["#f2e8d7"],
+        "кремовый":["#e6c896", "#efd9a8", "#d7b986"]
       };
-      const coat = coats[cat.color] || "#dc8a45";
+      const tricolor = cat.color === "трёхцветный" || cat.color === "трехцветный";
+      const bald = !tricolor && Number(cat.appearance_seed) % 7 === 0;
+      const hugeTail = random() < 0.28;
+      const scaleX = 0.84 + random() * 0.27;
+      const scaleY = 0.84 + random() * 0.27;
+      const headScale = 0.91 + random() * 0.18;
+      const colorSet = coats[cat.color] || coats["рыжий"];
+      const coat = bald ? pick(["#d9aaa0", "#c98f8a", "#e2b9a8"], random) : pick(colorSet, random);
       const shade = darker(coat, 34);
       const eye = pick(["#4e9a68", "#53a8bc", "#e2ad42", "#8e78be", "#75a04b"], random);
       const collar = pick(["#d96761", "#5997cf", "#8a70c7", "#55a58b", "#e2a33a", "#de729d"], random);
-      const pattern = pick(["полоски", "пятнышки", "нагрудное пятно", "звёздный узор"], random);
+      const pattern = bald ? "лысый" : tricolor ? "трёхцветный окрас" : pick(["полоски", "пятнышки", "маска", "светлая грудка", "без отметин"], random);
       const tail = pick([
         "M211 202 C270 209 274 155 242 147",
         "M211 207 C269 224 280 192 266 170",
         "M210 205 C258 190 254 137 230 131",
-        "M210 207 C274 221 285 183 271 153"
+        "M210 207 C274 221 285 183 271 153",
+        "M210 205 C278 218 299 190 286 168 C278 153 259 162 266 176",
+        "M210 205 C271 201 286 139 253 128 C228 121 225 148 242 155"
       ], random);
       const accessory = pick(["бантик", "медальон", "колокольчик", "звёздочка"], random);
       const spots = Array.from({length: 2 + Math.floor(random() * 5)}, () => ({
@@ -140,10 +151,19 @@
       }).join("");
       const markings = pattern === "полоски" ? stripes : pattern === "пятнышки"
         ? spots.map(p => `<circle cx="${p.x}" cy="${p.y}" r="${p.r}" fill="${shade}" opacity=".68"/>`).join("")
-        : pattern === "нагрудное пятно"
+        : pattern === "светлая грудка"
           ? `<ellipse cx="160" cy="190" rx="27" ry="31" fill="#fff0d8" opacity=".9"/>`
+          : pattern === "без отметин" ? ""
           : `<path d="M145 181 l4 8 9 1-7 6 2 9-8-5-8 5 2-9-7-6 9-1z" fill="#fff0d8" opacity=".88"/>`;
-      const headMark = random() > .45
+      const bodyMarks = tricolor
+        ? `<path d="M93 184 Q112 158 144 169 Q155 189 142 229 L102 240 Q86 217 93 184Z" fill="#373039"/><path d="M169 163 Q204 160 224 188 L215 228 Q191 220 177 205 Q171 185 169 163Z" fill="#dc7838"/>`
+        : bald ? `<path d="M127 193 q9 6 18 0 M175 194 q9 6 18 0 M135 208 q8 5 15 0 M170 210 q8 5 15 0" fill="none" stroke="#9e686b" stroke-width="2.4" stroke-linecap="round" opacity=".55"/>`
+          : pattern === "маска" ? "" : markings;
+      const headMark = tricolor
+        ? `<path d="M106 111 Q119 84 145 117 L139 139 Q121 146 105 132Z" fill="#3b343c"/><path d="M178 117 Q198 90 211 120 L212 139 Q194 148 179 137Z" fill="#dd7838"/>`
+        : pattern === "маска"
+        ? `<path d="M107 138 Q114 118 136 121 Q146 126 147 148 Q138 163 119 157Z M173 148 Q174 126 185 121 Q207 118 213 138 L201 157 Q182 163 173 148Z" fill="${shade}" opacity=".86"/>`
+        : random() > .45
         ? `<path d="M149 120 q11 10 22 0" fill="none" stroke="${shade}" stroke-width="5" stroke-linecap="round" opacity=".62"/>`
         : `<circle cx="160" cy="121" r="5" fill="${shade}" opacity=".62"/>`;
       const chestAccessory = accessory === "бантик"
@@ -152,19 +172,25 @@
       return {
         pattern,
         accessory,
+        label: bald ? "лысый котик" : tricolor ? "трёхцветный котик" : `${cat.color} котик`,
+        tailLabel: hugeTail ? "огромный хвост" : "",
         eye: eye === "#4e9a68" ? "изумрудные" : eye === "#53a8bc" ? "голубые" : eye === "#e2ad42" ? "янтарные" : eye === "#8e78be" ? "сиреневые" : "зелёные",
         svg: `<svg class="cat" viewBox="0 0 320 300" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <defs><clipPath id="bodyClip"><ellipse cx="158" cy="202" rx="67" ry="49"/></clipPath></defs>
+          <g transform="translate(160 175) scale(${scaleX} ${scaleY}) translate(-160 -175)">
           <ellipse cx="160" cy="270" rx="93" ry="13" fill="#684d3920"/>
-          <path d="${tail}" fill="none" stroke="${shade}" stroke-width="23" stroke-linecap="round"/>
-          <path d="${tail}" fill="none" stroke="${coat}" stroke-width="16" stroke-linecap="round"/>
+          <path d="${tail}" fill="none" stroke="#51212a" stroke-width="${hugeTail ? 34 : 23}" stroke-linecap="round"/>
+          <path d="${tail}" fill="none" stroke="${shade}" stroke-width="${hugeTail ? 28 : 18}" stroke-linecap="round"/>
+          <path d="${tail}" fill="none" stroke="${coat}" stroke-width="${hugeTail ? 20 : 13}" stroke-linecap="round"/>
           <rect x="111" y="220" width="28" height="48" rx="14" fill="${shade}"/><rect x="114" y="221" width="21" height="44" rx="11" fill="${coat}"/>
           <rect x="178" y="220" width="28" height="48" rx="14" fill="${shade}"/><rect x="181" y="221" width="21" height="44" rx="11" fill="${coat}"/>
-          <ellipse cx="158" cy="202" rx="67" ry="49" fill="${shade}"/><ellipse cx="158" cy="199" rx="63" ry="47" fill="${coat}"/>
-          <g clip-path="url(#bodyClip)">${markings}</g>
-          <path d="M103 143 L107 85 Q108 77 116 84 L143 109 Q159 102 177 109 L204 84 Q212 77 213 85 L217 143 Q231 157 226 178 Q219 207 160 211 Q101 207 94 178 Q89 157 103 143Z" fill="${shade}"/>
+          <ellipse cx="158" cy="202" rx="67" ry="49" fill="#51212a"/><ellipse cx="158" cy="199" rx="63" ry="47" fill="${coat}"/>
+          <g clip-path="url(#bodyClip)">${bodyMarks}<ellipse cx="160" cy="216" rx="28" ry="26" fill="#fff0dc" opacity=".9"/></g>
+          <g transform="translate(160 145) scale(${headScale}) translate(-160 -145)">
+          <path d="M103 143 L107 85 Q108 77 116 84 L143 109 Q159 102 177 109 L204 84 Q212 77 213 85 L217 143 Q231 157 226 178 Q219 207 160 211 Q101 207 94 178 Q89 157 103 143Z" fill="#51212a"/>
           <path d="M108 143 L112 91 L143 116 Q159 109 177 116 L208 91 L212 143 Q226 159 220 179 Q211 201 160 205 Q109 201 100 179 Q94 159 108 143Z" fill="${coat}"/>
           ${headMark}
+          <ellipse cx="160" cy="168" rx="23" ry="15" fill="#fff7ea"/>
           <ellipse cx="137" cy="154" rx="10" ry="13" fill="#fff8e8"/><ellipse cx="183" cy="154" rx="10" ry="13" fill="#fff8e8"/>
           <ellipse cx="138" cy="156" rx="5" ry="8" fill="${eye}"/><ellipse cx="182" cy="156" rx="5" ry="8" fill="${eye}"/>
           <ellipse cx="139" cy="157" rx="2" ry="4" fill="#2e2928"/><ellipse cx="183" cy="157" rx="2" ry="4" fill="#2e2928"/>
@@ -172,8 +198,10 @@
           <path d="M154 169 Q160 165 166 169 Q160 177 154 169Z" fill="#bd6f72"/>
           <path d="M160 176 Q153 185 146 179 M160 176 Q167 185 174 179" fill="none" stroke="#684d4c" stroke-width="2.5" stroke-linecap="round"/>
           <path d="M129 173 L91 167 M130 180 L91 182 M191 173 L229 167 M190 180 L229 182" fill="none" stroke="#684d4c" stroke-width="2" stroke-linecap="round" opacity=".75"/>
+          </g>
           ${chestAccessory}
           <path d="M121 260 Q126 268 137 264 M181 264 Q193 268 198 260" fill="none" stroke="#684d4c" stroke-width="2" opacity=".35"/>
+          </g>
         </svg>`
       };
     }
@@ -205,8 +233,12 @@
         const art = renderCat(data);
         document.getElementById("cat-art").innerHTML = art.svg;
         document.getElementById("cat-name").textContent = data.name;
-        document.getElementById("cat-look").textContent = `${data.color} котик · ${art.pattern}, ${art.eye} глаза`;
-        const badges = [data.personality];
+        const look = [art.label];
+        if (!(["трёхцветный окрас", "лысый"].includes(art.pattern))) look.push(art.pattern);
+        if (art.tailLabel) look.push(art.tailLabel);
+        look.push(`${art.eye} глаза`);
+        document.getElementById("cat-look").textContent = look.join(" · ");
+        const badges = [art.accessory];
         if (data.in_shelter) badges.push("ждёт выкупа из приюта");
         document.getElementById("cat-traits").innerHTML = badges.map(x => `<span class="chip">${escapeHtml(x)}</span>`).join("");
         document.getElementById("cat-mood").textContent = `${data.mood}/${data.max_mood}`;
