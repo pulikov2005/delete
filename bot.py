@@ -145,6 +145,12 @@ def connect_db() -> sqlite3.Connection:
         );
         CREATE INDEX IF NOT EXISTS known_users_username
             ON known_users(chat_id, username);
+        CREATE TABLE IF NOT EXISTS channel_discussion_replies (
+            chat_id INTEGER NOT NULL,
+            message_id INTEGER NOT NULL,
+            root_message_id INTEGER NOT NULL,
+            PRIMARY KEY(chat_id,message_id)
+        );
         CREATE TABLE IF NOT EXISTS private_chats (
             user_id INTEGER PRIMARY KEY,
             chat_id INTEGER NOT NULL
@@ -318,6 +324,61 @@ def remember_user(
         (chat_id, user_id, username, user.get("first_name", "котик"), message_at),
     )
     db.commit()
+
+
+def is_channel_discussion_comment(
+    db: sqlite3.Connection, chat_id: int, message: dict[str, Any]
+) -> bool:
+    """Allow replies in a linked channel-post discussion without a cat."""
+    root_id = None
+    thread_id = int(message.get("message_thread_id", 0))
+    if thread_id:
+        known_thread = db.execute(
+            "SELECT root_message_id FROM channel_discussion_replies WHERE chat_id=? AND message_id=?",
+            (chat_id, thread_id),
+        ).fetchone()
+        if known_thread:
+            root_id = int(known_thread["root_message_id"])
+
+    parent = message.get("reply_to_message")
+    if root_id is None and isinstance(parent, dict):
+        parent_id = int(parent.get("message_id", 0))
+        sender_chat = parent.get("sender_chat") or {}
+        if parent_id and (parent.get("is_automatic_forward") or sender_chat.get("type") == "channel"):
+            root_id = parent_id
+        elif parent_id:
+            known_reply = db.execute(
+                "SELECT root_message_id FROM channel_discussion_replies WHERE chat_id=? AND message_id=?",
+                (chat_id, parent_id),
+            ).fetchone()
+            if known_reply:
+                root_id = int(known_reply["root_message_id"])
+    if root_id is None:
+        return False
+
+    message_id = int(message.get("message_id", 0))
+    if message_id:
+        db.execute(
+            "INSERT OR IGNORE INTO channel_discussion_replies(chat_id,message_id,root_message_id) VALUES(?,?,?)",
+            (chat_id, message_id, root_id),
+        )
+        db.commit()
+    return True
+
+
+def remember_channel_discussion_root(
+    db: sqlite3.Connection, chat_id: int, message: dict[str, Any]
+) -> None:
+    sender_chat = message.get("sender_chat") or {}
+    if not (message.get("is_automatic_forward") or sender_chat.get("type") == "channel"):
+        return
+    message_id = int(message.get("message_id", 0))
+    if message_id:
+        db.execute(
+            "INSERT OR IGNORE INTO channel_discussion_replies(chat_id,message_id,root_message_id) VALUES(?,?,?)",
+            (chat_id, message_id, message_id),
+        )
+        db.commit()
 
 
 def remember_private_chat(db: sqlite3.Connection, user_id: int, chat_id: int) -> None:
@@ -779,6 +840,10 @@ def start_private_chat(db: sqlite3.Connection, message: dict[str, Any], bot_user
             start_workoff(db, session, private_chat_id)
             return
 
+    if payload.startswith("crime_"):
+        social_game.start_crime_session(db, payload[6:], int(user_id or 0), int(private_chat_id), send_message)
+        return
+
     pending = db.execute(
         "SELECT * FROM workoff WHERE user_id=? AND active=1 AND started=0",
         (user_id,),
@@ -1035,54 +1100,35 @@ def handle_group_command(
         return
 
     if command in ("help", "start"):
-        send_message(
-            chat_id,
+        help_sections = (
             "🐱 <b>Кошачья модерация</b>\n"
             "Ответь командой на сообщение участника или укажи @username.\n\n"
             "<code>/mute 24H</code> — мут на 24 часа; <code>H</code> — часы, <code>D</code> — дни, <code>M</code> — месяцы.\n"
-            "<code>/mute forever</code> — постоянный мут: читать можно, писать нельзя.\n"
-            "<code>/mute @username 1M</code> — мут на месяц; можно также ответить командой на сообщение участника.\n"
-            "<code>/ban @username 2H</code> — временный бан; срок задаётся так же через H, D или M.\n"
-            "<code>/inactive</code> или <code>/inactive 7</code> — показать активных за период и кандидатов, не писавших 7 дней; удаление — после подтверждения (только админ).\n"
-            "Команды и обычные сообщения бота удаляются примерно через 40 секунд; игровое поле и подтверждение /inactive остаются до конца действия.\n"
-            "<code>/unmute</code> — снять мут с участника.\n"
-            "<code>/practice 5</code> — отправить участника решать 5 лёгких примеров; "
-            "при ответе на сообщение команда выбирает участника из этого сообщения.\n\n"
-            "<code>/warn причина</code> — выдать WARN ответом на сообщение или через @username. WARN действует 7 дней; третий активный WARN за этот срок приводит к бану на 7 дней.\n"
-            "<code>/warns</code> — посмотреть свои предупреждения; модератор или админ может указать другого участника. <code>/unwarn</code> — снять последнее, <code>/warnclear</code> — снять все (только админ).\n"
-            "<code>/stats</code> — статистика беседы; ответь командой на сообщение или укажи @username для личной статистики.\n\n"
-            "🐱 <code>/cat ИМЯ</code> — создать котика; <code>/cat</code> открывает карточку с хозяином, уровнем, балансом и сообщениями. Кнопки ведут к истории камушков, заданиям и магазину. Без котика обычные сообщения не попадут в чат.\n"
-            "<code>/rename Имя</code> — переименовать котика; цена — 10 камушков. <code>/task</code> — ежедневное и недельное задание; нажми кнопку нужного действия прямо в сообщении.\n"
-            "<code>/feed</code> — потратить рыбку и повысить настроение на 1; активный мини-котёнок средней редкости даёт ещё +1.\n"
-            "<code>/fishing</code> — раз в день попробовать поймать камушек: шанс находки 70%, шанс пустой рыбалки — 30%.\n"
-            "<code>/train сила</code> — тренировка за камушки.\n"
-            "\n"
-            "<b>Отношения</b>\n"
-            "<code>/kiss @username</code> — взаимная симпатия; пара создаётся после трёх взаимных дней.\n"
-            "<code>/relationship</code>, <code>/jealous</code> — статус и доверие. <code>/hug @партнёр</code> — укрепить доверие.\n"
-            "<code>/breakup</code> — расстаться. Поцелуй на стороне вызывает ревность.\n\n"
-            "<b>Брак и мини-котята</b>\n"
-            "<code>/marry @партнёр</code> — предложение после 7 дней в паре и доверия 70/100; свадьба стоит по 20 камушков каждому.\n"
-            "<code>/acceptmarriage</code> или <code>/declinemarriage</code> — ответить; <code>/divorce</code> — развестись; <code>/family</code> — семья и мини-котята.\n"
-            "В браке взаимные поцелуи дают раз в неделю шанс 30% на мини-котёнка. Его нужно назвать: <code>/namekitten Имя</code>, при нескольких — <code>/namekitten ID Имя</code>. Активная способность выбирается через <code>/activekitten ID</code>.\n\n"
-            "<b>Предметы</b>\n"
-            "Нажми «Магазин» в карточке <code>/cat</code>, чтобы прочитать описание, цену и купить предмет. Есть автокормушка, игрушечная мышка и палочка нежности.\n"
-            "<code>/items</code> — инвентарь; <code>/use предмет</code> — применить вещь. Купить также можно командой <code>/buy предмет</code>.\n\n"
-            "<b>Игры</b>\n"
-            "<code>/play</code> — открыть меню игр, выбрать ставку и настройки. Вызов увидят все участники; первый, кто нажмёт «Присоединиться», станет соперником.\n"
-            "В меню есть крестики-нолики с полем 3×3 или 4×4, котогонка и логическая дуэль на 5 вопросов: выбирай ответ кнопкой из 2 или 4 вариантов либо напиши его сообщением. Первый, кто наберёт 3 очка, выигрывает банк.\n"
-            "Крестики-нолики запускаются через <code>/play</code>. Для вызова соперника в котогонку можно ответить командой <code>/race</code>.\n"
-            "<code>/accept</code> или <code>/decline</code>, отменить своё приглашение — <code>/cancelgame</code>.\n"
-            "Ход делается нажатием на клетку в сообщении с полем; выйти можно командой <code>/resign</code>.\n\n"
-            "<b>Недельное задание</b>\n"
-            "<code>/weekly</code> — личное задание недели. Если там уход 0/3, выполни три ежедневных задания с помощью кнопок в разделе <code>/task</code>. Напоминания выходят в 10:00 и 20:00 по Екатеринбургу. Общая викторина отключена.\n"
-            "<code>/leaderboard</code> — рейтинг котиков за всё время: очки, сообщения, уход и игры. Характер виден в профиле и влияет на небольшой бонус.\n\n"
-            "<code>/modadd</code> и <code>/modremove</code> — выдать или снять роль модератора; "
-            "модератор может мутить, снимать мут и выдавать WARN.\n"
-            "Администратору доступны все команды модерации. Модераторам — mute, unmute, warn и unwarn; любой участник может посмотреть собственные WARN. "
-            "<code>/give @username 10</code> и <code>/take @username 10</code> — выдать или изъять камушки; <code>/stonelog</code> — журнал изменений (только администратор). Команды можно отправить ответом на сообщение. Примеры Cat practice приходят в личку с ботом.",
-            parse_mode="HTML",
+            "<code>/mute forever</code> — постоянный мут. <code>/unmute</code> — снять мут.\n"
+            "<code>/ban @username 2H</code> — временный бан; срок задаётся через H, D или M.\n"
+            "<code>/inactive 7</code> — показать неактивных за 7 дней; удаление — после подтверждения, только администратор.\n"
+            "<code>/warn причина</code> — выдать WARN. Он действует 7 дней; третий активный WARN приводит к бану на 7 дней.\n"
+            "<code>/warns</code> — посмотреть предупреждения; <code>/unwarn</code> — снять последнее; <code>/warnclear</code> — снять все (админ).\n"
+            "<code>/practice 5</code> — назначить 5 лёгких примеров в личке с ботом.\n"
+            "<code>/stats</code> — общая статистика; ответь на сообщение или укажи @username для статистики участника.\n"
+            "<code>/modadd</code> / <code>/modremove</code> — назначить или снять роль модератора; <code>/mods</code> — список.",
+            "🐱 <b>Котик и камушки</b>\n"
+            "<code>/cat ИМЯ</code> — создать котика. <code>/cat</code> открывает карточку с балансом, статистикой и кнопками. Без котика обычные сообщения не попадут в чат.\n"
+            "<code>/rename Имя</code> — сменить имя за 10 камушков. <code>/task</code> — задания; выполняй их кнопкой.\n"
+            "<code>/feed</code> — рыбка восстанавливает до 3 настроения (до 4 с мини-котёнком средней редкости). При полном настроении рыбка сохраняется, кроме задания на кормление.\n"
+            "<code>/fishing</code> — раз в день шанс 70% поймать 1 камушек. Кнопка есть в карточке и заданиях.\n"
+            "За 10 и 20 обычных сообщений за день начисляется по камушку; максимум 2. Команды не считаются. Каждые 5 сообщений дают рыбку, максимум 3 за день.\n"
+            "Настроение — 9 пунктов; пропуск кормления снижает его на 3. На нуле бот предупредит хозяина, а через сутки без кормления котик попадёт в приют. Выкуп — 3 камушка; пока котик в приюте, доступны только рыбалка и «Динамит».",
+            "🛒 <b>Предметы, отношения и игры</b>\n"
+            "Кнопка «Магазин» в <code>/cat</code> показывает карточки товаров: автокормушка — 25, грабёж — 15, расследование — 7 камушков. <code>/use feeder</code> загружает до 3 рыбок в автокормушку.\n"
+            "Грабёж раз в 7 дней: в личке с ботом выбери цель; шанс успеха — 70%, добыча — 20% камушков (до 200) и до одной рыбки. Расследовать кражу можно в течение суток; шанс — 50%, при успехе добыча возвращается и виновник платит до 4 камушков.\n"
+            "<code>/kiss</code>, <code>/hug</code>, <code>/relationship</code>, <code>/jealous</code>, <code>/breakup</code> — отношения. <code>/marry</code>, <code>/family</code>, <code>/divorce</code> — брак и мини-котята.\n"
+            "<code>/play</code> — меню крестиков-ноликов, котогонки, логической дуэли и бесплатного «Динамита». Динамит: поле 4×4, 2 бомбы, открой 5 безопасных клеток; одна попытка в день, победа даёт камушек. В меню показаны король мини-игр недели и рекорд за всё время.\n"
+            "<code>/weekly</code> — недельное задание. <code>/leaderboard</code> — рейтинг за всё время. Недельные задания напоминаются в 10:00 и 20:00 по Екатеринбургу.\n"
+            "<code>/give</code> / <code>/take</code> — выдать или изъять камушки (админ); <code>/stonelog</code> — журнал. Сообщения бота обычно удаляются примерно через 40 секунд.",
         )
+        for section in help_sections:
+            send_message(chat_id, section, parse_mode="HTML")
         return
 
     if command == "stats":
@@ -1434,8 +1480,16 @@ def handle_update(db: sqlite3.Connection, update: dict[str, Any], bot_username: 
             db, callback, send_message, answer_callback, edit_game_message,
         )
         if not handled:
-            handled = social_game.handle_shop_callback(
+            handled = game.handle_fishing_callback(
                 db, callback, send_message, answer_callback, edit_game_message,
+            )
+        if not handled:
+            handled = social_game.handle_shop_callback(
+                db, callback, send_message, answer_callback, edit_game_message, bot_username,
+            )
+        if not handled:
+            handled = social_game.handle_crime_callback(
+                db, callback, send_message, answer_callback,
             )
         if not handled:
             handled = game.handle_task_callback(
@@ -1447,6 +1501,10 @@ def handle_update(db: sqlite3.Connection, update: dict[str, Any], bot_username: 
             )
         if not handled:
             handled = social_game.handle_play_callback(
+                db, callback, send_message, answer_callback, edit_game_message,
+            )
+        if not handled:
+            handled = social_game.handle_dynamite_callback(
                 db, callback, send_message, answer_callback, edit_game_message,
             )
         if not handled and str(callback.get("data", "")).startswith("quiz:"):
@@ -1477,6 +1535,11 @@ def handle_update(db: sqlite3.Connection, update: dict[str, Any], bot_username: 
 
     if chat.get("type") not in ("group", "supergroup"):
         return
+    # Channel posts forwarded automatically into a linked discussion group are
+    # not ordinary member messages; the cat gate must not delete them.
+    if message.get("is_automatic_forward") or message.get("sender_chat"):
+        remember_channel_discussion_root(db, int(chat["id"]), message)
+        return
     parsed = parse_command(text)
     if not parsed and game.handle_cat_name_reply(db, message, send_message):
         if user:
@@ -1503,7 +1566,8 @@ def handle_update(db: sqlite3.Connection, update: dict[str, Any], bot_username: 
             except (TypeError, ValueError):
                 activity_at = int(time.time())
         remember_user(db, int(chat["id"]), user, activity_at)
-    if not parsed and user and game.is_activity_message(message) and not game.has_cat(
+    is_channel_comment = is_channel_discussion_comment(db, int(chat["id"]), message)
+    if not parsed and user and game.is_activity_message(message) and not is_channel_comment and not game.has_cat(
         db, int(chat["id"]), int(user.get("id", 0))
     ):
         if game.should_send_cat_gate_notice(db, int(chat["id"]), int(user["id"])):
@@ -1578,7 +1642,7 @@ def main() -> None:
                 {"command": "divorce", "description": "Расторгнуть брак"},
                 {"command": "namekitten", "description": "Назвать мини-котёнка"},
                 {"command": "activekitten", "description": "Выбрать активного котёнка"},
-                {"command": "buy", "description": "Купить предмет за камушки"},
+                {"command": "buy", "description": "Открыть карточки магазина в /cat"},
                 {"command": "items", "description": "Посмотреть вещи котика"},
                 {"command": "use", "description": "Использовать предмет"},
                 {"command": "race", "description": "Ответом на сообщение выбрать ставку в котогонке"},
@@ -1605,9 +1669,17 @@ def main() -> None:
     )
     logging.info("Cat moderator started as @%s", bot_username)
     offset = 0
+    last_cat_status_scan = 0
     while True:
         try:
             process_due_auto_deletes(db)
+            if int(time.time()) - last_cat_status_scan >= 60:
+                last_cat_status_scan = int(time.time())
+                try:
+                    game.process_cat_daily_statuses(db, send_message)
+                    social_game.resolve_expired_thefts(db, send_message)
+                except Exception:
+                    logging.exception("Could not process cat care or pending thefts")
             try:
                 game.announce_due_daily_tasks(db, send_message)
             except Exception:
