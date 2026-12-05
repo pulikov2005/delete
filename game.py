@@ -349,8 +349,9 @@ def _prepare_cat(
             "пункта" if lost_mood_total % 10 in (2, 3, 4) and lost_mood_total % 100 not in (12, 13, 14) else "пунктов"
         )
         notices.append(
-            f"😿 {recipient}, за время твоего отсутствия настроение котика «{cat['name']}» "
-            f"снизилось на {lost_mood_total} {mood_word}."
+            f"😿 {recipient}, за прошлые игровые дни в боте не сохранилась отметка о кормлении "
+            f"котика «{cat['name']}». Настроение снизилось на {lost_mood_total} {mood_word}. "
+            "Кормление за сегодня учитывается отдельно."
         )
     cat = db.execute("SELECT * FROM cats WHERE cat_id=?", (cat["cat_id"],)).fetchone()
     if not int(cat["in_shelter"] or 0):
@@ -501,6 +502,34 @@ def _task_prompt(
     return text, markup, notices
 
 
+def _edit_task_card(
+    chat_id: int,
+    message_id: int,
+    text: str,
+    keyboard: dict[str, Any] | None,
+    send: GameSender,
+    edit_message: Callable[..., Any],
+) -> None:
+    reply_markup = keyboard or {"inline_keyboard": []}
+    try:
+        edit_message(chat_id, message_id, text, reply_markup)
+    except Exception as exc:
+        error = str(exc).casefold()
+        if "message is not modified" in error:
+            return
+        if not any(
+            marker in error
+            for marker in ("message to edit not found", "message can't be edited", "message_id_invalid")
+        ):
+            raise
+        # A tap can race with the 90-second auto-delete. The action may already
+        # be committed, so replace the expired card instead of reporting failure.
+        send(
+            chat_id, text, reply_markup=reply_markup,
+            auto_delete_after=CAT_SECTION_DELETE_SECONDS,
+        )
+
+
 def _send_notices(send: GameSender, chat_id: int, notices: list[str]) -> None:
     for notice in notices:
         send(chat_id, notice)
@@ -609,6 +638,14 @@ def _handle_feed(db: sqlite3.Connection, chat_id: int, user_id: int, send: GameS
         send(chat_id, "🏡 Сначала выкупи котика из приюта за 3 камушка.", auto_delete_after=FEED_NOTICE_DELETE_SECONDS)
         return
     if daily["fed"]:
+        completed, stones_earned, weekly_completed = _complete_task(db, cat, daily, ("feed",))
+        if completed:
+            db.commit()
+            text = f"🐟 Котик уже покормлен, задание засчитано. Награда: +{stones_earned} 🪨."
+            if weekly_completed:
+                text += " 📅 Недельное задание выполнено! Награда добавлена."
+            send(chat_id, text, auto_delete_after=FEED_NOTICE_DELETE_SECONDS)
+            return
         send(chat_id, "🐟 Сегодня котик уже покормлен.", auto_delete_after=FEED_NOTICE_DELETE_SECONDS)
         return
     if int(cat["fish"]) < 1:
@@ -947,7 +984,7 @@ def handle_cat_callback(
     elif section == "tasks":
         text, keyboard, task_notices = _task_prompt(db, chat_id, user_id)
         _send_notices(send, chat_id, task_notices)
-        edit_message(chat_id, message_id, text, keyboard or {"inline_keyboard": []})
+        _edit_task_card(chat_id, message_id, text, keyboard, send, edit_message)
         answer_callback(query_id, "Задания")
         return True
     elif section == "profile":
@@ -1050,10 +1087,7 @@ def handle_task_callback(
     _send_notices(send, chat_id, extra_notices)
     if responses:
         prompt += "\n\n" + responses[-1]
-    edit_message(
-        chat_id, message_id, prompt,
-        keyboard if keyboard else {"inline_keyboard": []},
-    )
+    _edit_task_card(chat_id, message_id, prompt, keyboard, send, edit_message)
     answer_callback(query_id, "Готово")
     return True
 

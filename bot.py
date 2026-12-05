@@ -1518,10 +1518,17 @@ def handle_update(db: sqlite3.Connection, update: dict[str, Any], bot_username: 
             extend_auto_delete(
                 db, callback_chat_id, callback_message_id, game.CAT_SECTION_DELETE_SECONDS,
             )
-        answer_callback = lambda query_id, text: api(
-            "answerCallbackQuery",
-            {"callback_query_id": query_id, "text": text, "show_alert": False},
-        )
+        def answer_callback(query_id: str, text: str) -> None:
+            try:
+                api(
+                    "answerCallbackQuery",
+                    {"callback_query_id": query_id, "text": text, "show_alert": False},
+                )
+            except TelegramError as exc:
+                # The action and message edit may already be committed. A failed
+                # callback toast must not be reported as a failed command.
+                logging.warning("Could not answer callback query: %s", exc)
+
         handled = game.handle_cat_callback(
             db, callback, send_message, answer_callback, edit_game_message,
         )
@@ -1755,6 +1762,10 @@ def main() -> None:
                     handle_update(db, update, bot_username)
                 except TelegramError as exc:
                     logging.warning("Telegram action failed: %s", exc)
+                    if update.get("callback_query") and "network error" in str(exc).casefold():
+                        # Network drops can happen after a callback action has
+                        # completed; avoid posting a misleading failure message.
+                        continue
                     message = update.get("message") or update.get("callback_query", {}).get("message", {})
                     if message.get("chat", {}).get("id"):
                         try:
