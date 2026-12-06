@@ -293,6 +293,7 @@ def process_due_auto_deletes(db: sqlite3.Connection, now: int | None = None) -> 
             api("deleteMessage", {"chat_id": row["chat_id"], "message_id": row["message_id"]})
         except TelegramError as exc:
             description = str(exc).lower()
+            already_gone = "message to delete not found" in description
             retryable = "network error" in description or "too many requests" in description or "429" in description
             attempts = int(row["attempts"])
             if retryable and attempts < 4:
@@ -302,10 +303,11 @@ def process_due_auto_deletes(db: sqlite3.Connection, now: int | None = None) -> 
                     (now + 60, row["chat_id"], row["message_id"]),
                 )
             else:
-                logging.warning(
-                    "Could not auto-delete message %s in chat %s: %s",
-                    row["message_id"], row["chat_id"], exc,
-                )
+                if not already_gone:
+                    logging.warning(
+                        "Could not auto-delete message %s in chat %s: %s",
+                        row["message_id"], row["chat_id"], exc,
+                    )
                 db.execute(
                     "DELETE FROM auto_delete_messages WHERE chat_id=? AND message_id=?",
                     (row["chat_id"], row["message_id"]),
@@ -1125,34 +1127,16 @@ def handle_group_command(
 
     if command in ("help", "start"):
         help_sections = (
-            "🐱 <b>Кошачья модерация</b>\n"
-            "Ответь командой на сообщение участника или укажи @username.\n\n"
-            "<code>/mute 24H</code> — мут на 24 часа; <code>H</code> — часы, <code>D</code> — дни, <code>M</code> — месяцы.\n"
-            "<code>/mute forever</code> — постоянный мут. <code>/unmute</code> — снять мут.\n"
-            "<code>/ban @username 2H</code> — временный бан; срок задаётся через H, D или M.\n"
-            "<code>/inactive 7</code> — показать неактивных за 7 дней; удаление — после подтверждения, только администратор.\n"
-            "<code>/warn причина</code> — выдать WARN. Он действует 7 дней; третий активный WARN приводит к бану на 7 дней.\n"
-            "<code>/warns</code> — посмотреть предупреждения; <code>/unwarn</code> — снять последнее; <code>/warnclear</code> — снять все (админ).\n"
-            "<code>/practice 5</code> — назначить 5 лёгких примеров в личке с ботом.\n"
-            "<code>/stats</code> — общая статистика; ответь на сообщение или укажи @username для статистики участника.\n"
-            "<code>/modadd</code> / <code>/modremove</code> — назначить или снять роль модератора; <code>/mods</code> — список.",
-            "🐱 <b>Котик и камушки</b>\n"
-            "<code>/cat ИМЯ</code> — создать котика. <code>/cat</code> открывает карточку с балансом, статистикой, инвентарём и магазином. Без котика обычные сообщения не попадут в чат.\n"
-            "<code>/rename Имя</code> — сменить имя за 10 камушков. <code>/task</code> — задания; выполняй их кнопкой.\n"
-            "<code>/feed</code> — рыбка восстанавливает до 3 настроения (до 4 с мини-котёнком средней редкости). При полном настроении рыбка сохраняется, кроме задания на кормление.\n"
-            "<code>/fishing</code> — раз в день шанс 70% поймать 1 камушек. Кнопка рыбалки находится в разделе «Задания».\n"
-            "Обычные сообщения учитываются в статистике и дают рыбок: по одной за каждые 5 сообщений, максимум 3 за день. Камушки за сообщения не начисляются.\n"
-            "Настроение — 9 пунктов; пропуск кормления снижает его на 3. На нуле бот предупредит хозяина, а через сутки без кормления котик попадёт в приют. Выкуп — 3 камушка; пока котик в приюте, доступны только рыбалка и «Динамит».",
-            "🛒 <b>Предметы, отношения и игры</b>\n"
-            "Кнопка «Магазин» в <code>/cat</code> показывает карточки товаров: автокормушка — 25, грабёж — 15, расследование — 7 камушков. Пополни автокормушку рыбками через кнопку «Инвентарь» в <code>/cat</code>.\n"
-            "Грабёж раз в 7 дней: покупка и выбор цели проходят в личке с ботом и не видны беседе; при успехе 70% котик заберёт 40% её камушков, максимум 50, и до одной рыбки. Анонимное сообщение о пропаже появится в беседе в 10:00 по Екатеринбургу. Если котика обокрали, то ты в течение суток можешь нанять адвоката для раскрытия. Шанс раскрытия — 50%; при успехе украденное вернётся, виновник получит штраф до 4 камушков и запрет на грабёж на 7 дней. Имя вора сообщается владельцу в личке.\n"
-            "<code>/kiss</code>, <code>/hug</code>, <code>/relationship</code>, <code>/jealous</code>, <code>/breakup</code> — отношения. <code>/marry</code>, <code>/family</code>, <code>/divorce</code> — брак и мини-котята.\n"
-            "<code>/play</code> — меню крестиков-ноликов, котогонки, логической дуэли и бесплатного «Динамита». Динамит: поле 4×4, 2 бомбы, открой 5 безопасных клеток; одна попытка в день, победа даёт камушек. В меню показаны король мини-игр недели и рекорд за всё время.\n"
-            "<code>!кинуть @ник</code> (или ответом) — снежок: лапки 40%, тело 40%, голова 20%. <code>!поцеловать @ник</code> — то же действие отношений, что и <code>/kiss</code>. Регистр букв не важен; можно писать и без <code>!</code>.\n"
-            "<code>!шипперим @ник1 @ник2</code>, <code>!шип @ник</code> или <code>!шип меня</code> — шуточный шиппинг. <code>!кусь @ник</code> — сделать кусь. Можно ответить на сообщение участника.\n"
-            "<code>!Погода город</code> — прогноз на сегодня и завтра; <code>!гадание</code> — случайное предсказание на 2027 год.\n"
-            "<code>/weekly</code> — недельное задание. <code>/leaderboard</code> — рейтинг за всё время. Недельные задания напоминаются в 10:00 и 20:00 по Екатеринбургу.\n"
-            "<code>/give</code> / <code>/take</code> — выдать или изъять камушки (админ); <code>/stonelog</code> — журнал. Сообщения бота обычно удаляются через 40 секунд, а карточка котика и её разделы — через 1,5 минуты после последнего нажатия.",
+            "🐾 <b>Котик</b>\n"
+            "<code>/cat ИМЯ</code> — создать котика. Команда <code>/cat</code> открывает его карточку: там есть уход, задания, магазин, инвентарь и статистика.\n"
+            "Следи за настроением и запасом корма. Имя можно сменить командой <code>/rename</code>; остальные действия доступны кнопками в карточке.\n\n"
+            "🎮 <b>Игры</b>\n"
+            "<code>/play</code> — открыть меню игр.\n"
+            "<code>/leaderboard</code> — общий рейтинг беседы.",
+            "💞 <b>Отношения и семья</b>\n"
+            "<code>/kiss</code> и <code>/hug</code> — взаимные действия для развития отношений.\n"
+            "<code>/relationship</code> — посмотреть отношения; <code>/family</code> — посмотреть брак и мини-котят.\n\n"
+            "Нужна помощь с управлением беседой? Обратись к администратору чата.",
         )
         for section in help_sections:
             send_message(chat_id, section, parse_mode="HTML")
@@ -1218,9 +1202,9 @@ def handle_group_command(
         amount_noun = russian_count(amount, "камушек", "камушка", "камушков")
         target_name = mention(target)
         if delta > 0:
-            message_text = f"🪨 Администратор {mention(user)} выдал {target_name} {amount} {amount_noun}. Баланс: {balance}."
+            message_text = f"🪨 Администратор {mention(actor)} выдал {target_name} {amount} {amount_noun}. Баланс: {balance}."
         else:
-            message_text = f"🪨 Администратор {mention(user)} изъял у {target_name} {amount} {amount_noun}. Баланс: {balance}."
+            message_text = f"🪨 Администратор {mention(actor)} изъял у {target_name} {amount} {amount_noun}. Баланс: {balance}."
         send_message(chat_id, message_text, parse_mode="HTML")
         return
 
@@ -1681,52 +1665,9 @@ def main() -> None:
         {
             "commands": [
                 {"command": "help", "description": "Справка по командам"},
-                {"command": "inactive", "description": "Проверить неактивных участников (админ)"},
-                {"command": "mute", "description": "Временно ограничить сообщения"},
-                {"command": "ban", "description": "Временно заблокировать участника"},
-                {"command": "unmute", "description": "Снять ограничение сообщений"},
-                {"command": "practice", "description": "Cat practice: простые примеры"},
-                {"command": "warn", "description": "Выдать участнику предупреждение"},
-                {"command": "warns", "description": "Посмотреть активные предупреждения"},
-                {"command": "unwarn", "description": "Снять последнее или указанное предупреждение"},
-                {"command": "warnclear", "description": "Снять все предупреждения (админ)"},
-                {"command": "stats", "description": "Статистика котиков и сообщений"},
                 {"command": "cat", "description": "Создать котика или открыть свою карточку"},
-                {"command": "rename", "description": "Переименовать котика (10 камушков)"},
-                {"command": "kiss", "description": "Выразить симпатию взаимно"},
-                {"command": "hug", "description": "Укрепить доверие в паре"},
-                {"command": "relationship", "description": "Посмотреть статус отношений"},
-                {"command": "jealous", "description": "Проверить ревность и доверие"},
-                {"command": "breakup", "description": "Завершить отношения"},
-                {"command": "family", "description": "Семья и мини-котята"},
-                {"command": "marry", "description": "Сделать предложение партнёру"},
-                {"command": "acceptmarriage", "description": "Принять предложение"},
-                {"command": "declinemarriage", "description": "Отклонить предложение"},
-                {"command": "cancelmarriage", "description": "Отменить своё предложение"},
-                {"command": "divorce", "description": "Расторгнуть брак"},
-                {"command": "namekitten", "description": "Назвать мини-котёнка"},
-                {"command": "activekitten", "description": "Выбрать активного котёнка"},
-                {"command": "buy", "description": "Открыть карточки магазина в /cat"},
-                {"command": "items", "description": "Посмотреть вещи котика"},
-                {"command": "use", "description": "Использовать предмет"},
-                {"command": "race", "description": "Ответом на сообщение выбрать ставку в котогонке"},
-                {"command": "accept", "description": "Принять вызов в игру"},
-                {"command": "decline", "description": "Отклонить вызов в игру"},
-                {"command": "cancelgame", "description": "Отменить своё приглашение"},
                 {"command": "play", "description": "Открыть меню игр"},
-                {"command": "move", "description": "Сделать ход в крестики-нолики"},
-                {"command": "resign", "description": "Завершить партию досрочно"},
-                {"command": "weekly", "description": "Показать недельное задание котика"},
                 {"command": "leaderboard", "description": "Таблица лидеров за всё время"},
-                {"command": "task", "description": "Задание котика и кнопка действия"},
-                {"command": "feed", "description": "Покормить котика рыбкой"},
-                {"command": "fishing", "description": "Попробовать поймать камушек раз в день"},
-                {"command": "modadd", "description": "Назначить модератора (ответом на сообщение)"},
-                {"command": "modremove", "description": "Снять роль модератора"},
-                {"command": "mods", "description": "Показать список модераторов"},
-                {"command": "give", "description": "Выдать камушки участнику (админ)"},
-                {"command": "take", "description": "Изъять камушки участника (админ)"},
-                {"command": "stonelog", "description": "Журнал камушков (админ)"},
             ]
         },
     )

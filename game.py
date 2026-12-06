@@ -49,6 +49,7 @@ def setup_db(db: sqlite3.Connection) -> None:
             user_id INTEGER NOT NULL,
             serial INTEGER NOT NULL,
             name TEXT NOT NULL DEFAULT '',
+            appearance_snapshot TEXT,
             color TEXT NOT NULL,
             personality TEXT NOT NULL DEFAULT 'Любознательный',
             age_days INTEGER NOT NULL DEFAULT 0,
@@ -59,6 +60,7 @@ def setup_db(db: sqlite3.Connection) -> None:
             stones INTEGER NOT NULL DEFAULT 0,
             fish INTEGER NOT NULL DEFAULT 0,
             feeder_food INTEGER NOT NULL DEFAULT 0,
+            feeder_level INTEGER NOT NULL DEFAULT 1,
             in_shelter INTEGER NOT NULL DEFAULT 0,
             shelter_warning_at INTEGER,
             shelter_warning_sent INTEGER NOT NULL DEFAULT 0,
@@ -129,6 +131,8 @@ def setup_db(db: sqlite3.Connection) -> None:
     columns = {row["name"] for row in db.execute("PRAGMA table_info(cats)").fetchall()}
     if "name" not in columns:
         db.execute("ALTER TABLE cats ADD COLUMN name TEXT NOT NULL DEFAULT ''")
+    if "appearance_snapshot" not in columns:
+        db.execute("ALTER TABLE cats ADD COLUMN appearance_snapshot TEXT")
     personality_was_missing = "personality" not in columns
     if personality_was_missing:
         db.execute("ALTER TABLE cats ADD COLUMN personality TEXT NOT NULL DEFAULT 'Любознательный'")
@@ -138,6 +142,8 @@ def setup_db(db: sqlite3.Connection) -> None:
             db.execute("UPDATE cats SET mood=MIN(9,MAX(0,hp))")
     if "feeder_food" not in columns:
         db.execute("ALTER TABLE cats ADD COLUMN feeder_food INTEGER NOT NULL DEFAULT 0")
+    if "feeder_level" not in columns:
+        db.execute("ALTER TABLE cats ADD COLUMN feeder_level INTEGER NOT NULL DEFAULT 1")
     for column, definition in (
         ("in_shelter", "INTEGER NOT NULL DEFAULT 0"),
         ("shelter_warning_at", "INTEGER"),

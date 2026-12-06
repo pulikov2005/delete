@@ -1,5 +1,6 @@
 """HTTP entry point for BotHost; the Telegram long-polling worker runs beside it."""
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -9,6 +10,7 @@ import re
 import sqlite3
 import threading
 import time
+import xml.etree.ElementTree as ET
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import parse_qsl
@@ -18,7 +20,8 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 
 import game
-from bot import DB_PATH, TOKEN, main as run_bot
+import social_game
+from bot import DB_PATH, TOKEN, TelegramError, api as telegram_api, main as run_bot
 
 
 @asynccontextmanager
@@ -37,7 +40,10 @@ APP_DIR = Path(__file__).resolve().parent
 
 @app.get("/miniapp")
 def miniapp_page() -> FileResponse:
-    return FileResponse(APP_DIR / "miniapp.html")
+    return FileResponse(
+        APP_DIR / "miniapp.html",
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+    )
 
 
 def _validated_miniapp_data(init_data: str) -> tuple[int, int]:
@@ -99,7 +105,9 @@ async def miniapp_cat(request: Request) -> dict[str, object]:
             "stones": int(cat["stones"]),
             "message_count": message_count,
             "in_shelter": bool(cat["in_shelter"]),
+            "tree_visible": social_game._tree_visible(db, int(cat["cat_id"])),
             "appearance_seed": int(cat["cat_id"]),
+            "appearance_snapshot": _read_appearance_snapshot(cat["appearance_snapshot"]),
         }
     except HTTPException:
         raise
@@ -112,6 +120,518 @@ async def miniapp_cat(request: Request) -> dict[str, object]:
     finally:
         if db is not None:
             db.close()
+
+
+async def _miniapp_payload(request: Request) -> tuple[dict[str, object], int, int]:
+    try:
+        body = await request.json()
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=400, detail="Не удалось прочитать запрос.") from None
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Не удалось прочитать запрос.")
+    user_id, chat_id = _validated_miniapp_data(str(body.get("init_data", "")))
+    return body, user_id, chat_id
+
+
+def _miniapp_db() -> sqlite3.Connection:
+    db = sqlite3.connect(str(DB_PATH), timeout=10)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA busy_timeout=10000")
+    return db
+
+
+def _read_appearance_snapshot(raw: object) -> dict[str, str] | None:
+    if not raw:
+        return None
+    try:
+        value = json.loads(str(raw))
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return None
+    if not isinstance(value, dict) or not isinstance(value.get("svg"), str):
+        return None
+    return value
+
+
+def _validated_appearance_snapshot(value: object, color: str) -> dict[str, str]:
+    if not isinstance(value, dict):
+        raise HTTPException(status_code=400, detail="Не получилось сохранить внешность котика.")
+    expected_fields = {"svg", "pattern", "accessory", "label", "tailLabel", "eye"}
+    if set(value) != expected_fields or any(not isinstance(value[key], str) for key in expected_fields):
+        raise HTTPException(status_code=400, detail="Не получилось сохранить внешность котика.")
+
+    metadata = {key: value[key] for key in expected_fields if key != "svg"}
+    patterns = {"лысый", "трёхцветный окрас", "полоски", "пятнышки", "маска", "светлая грудка", "без отметин"}
+    accessories = {"бантик", "медальон", "колокольчик", "звёздочка"}
+    eyes = {"изумрудные", "голубые", "янтарные", "сиреневые", "зелёные"}
+    labels = {f"{color} котик", "лысый котик", "трёхцветный котик"}
+    if (
+        metadata["pattern"] not in patterns
+        or metadata["accessory"] not in accessories
+        or metadata["label"] not in labels
+        or metadata["tailLabel"] not in {"", "огромный хвост"}
+        or metadata["eye"] not in eyes
+    ):
+        raise HTTPException(status_code=400, detail="Не получилось сохранить внешность котика.")
+
+    svg = value["svg"]
+    if len(svg) > 16000:
+        raise HTTPException(status_code=400, detail="Изображение котика слишком большое.")
+    svg_namespace = "http://www.w3.org/2000/svg"
+    try:
+        root = ET.fromstring(svg)
+    except ET.ParseError:
+        raise HTTPException(status_code=400, detail="Не получилось сохранить изображение котика.") from None
+    if root.tag != f"{{{svg_namespace}}}svg" or root.attrib.get("viewBox") != "0 0 320 300":
+        raise HTTPException(status_code=400, detail="Не получилось сохранить изображение котика.")
+
+    allowed_tags = {"svg", "defs", "clipPath", "ellipse", "path", "rect", "circle", "g"}
+    allowed_attrs = {
+        "class", "viewBox", "aria-hidden", "id", "cx", "cy", "rx", "ry", "r", "x", "y",
+        "width", "height", "d", "fill", "stroke", "stroke-width", "stroke-linecap",
+        "stroke-linejoin", "opacity", "clip-path", "transform",
+    }
+    number_pattern = re.compile(r"^-?(?:\d+(?:\.\d+)?|\.\d+)$")
+    path_pattern = re.compile(r"^[MmLlHhVvCcSsQqTtAaZz0-9.,+\-\s]+$")
+    transform_pattern = re.compile(r"^[A-Za-z]+\([0-9.,+\-\s]+\)(?:\s+[A-Za-z]+\([0-9.,+\-\s]+\))*$")
+    color_pattern = re.compile(r"^(?:none|#[0-9A-Fa-f]{3,8}|rgb\(\d{1,3},\s*\d{1,3},\s*\d{1,3}\))$")
+    element_count = 0
+    for element in root.iter():
+        element_count += 1
+        local_tag = element.tag.rsplit("}", 1)[-1]
+        if element.tag.startswith("{") and not element.tag.startswith(f"{{{svg_namespace}}}"):
+            raise HTTPException(status_code=400, detail="Недопустимый формат изображения котика.")
+        if local_tag not in allowed_tags or element.text and element.text.strip():
+            raise HTTPException(status_code=400, detail="Недопустимый формат изображения котика.")
+        for key, raw_attr in element.attrib.items():
+            attr = key.rsplit("}", 1)[-1]
+            if attr not in allowed_attrs:
+                raise HTTPException(status_code=400, detail="Недопустимый формат изображения котика.")
+            if attr in {"cx", "cy", "rx", "ry", "r", "x", "y", "width", "height", "stroke-width", "opacity"}:
+                if not number_pattern.fullmatch(raw_attr):
+                    raise HTTPException(status_code=400, detail="Недопустимый формат изображения котика.")
+            elif attr == "d":
+                if not path_pattern.fullmatch(raw_attr):
+                    raise HTTPException(status_code=400, detail="Недопустимый формат изображения котика.")
+            elif attr == "transform":
+                if not transform_pattern.fullmatch(raw_attr):
+                    raise HTTPException(status_code=400, detail="Недопустимый формат изображения котика.")
+            elif attr in {"fill", "stroke"}:
+                if not color_pattern.fullmatch(raw_attr):
+                    raise HTTPException(status_code=400, detail="Недопустимый формат изображения котика.")
+            elif attr == "clip-path" and raw_attr != "url(#bodyClip)":
+                raise HTTPException(status_code=400, detail="Недопустимый формат изображения котика.")
+            elif attr == "id" and raw_attr != "bodyClip":
+                raise HTTPException(status_code=400, detail="Недопустимый формат изображения котика.")
+            elif attr == "class" and raw_attr != "cat":
+                raise HTTPException(status_code=400, detail="Недопустимый формат изображения котика.")
+            elif attr == "stroke-linecap" and raw_attr not in {"round", "butt", "square"}:
+                raise HTTPException(status_code=400, detail="Недопустимый формат изображения котика.")
+            elif attr == "stroke-linejoin" and raw_attr not in {"round", "miter", "bevel"}:
+                raise HTTPException(status_code=400, detail="Недопустимый формат изображения котика.")
+            elif attr == "viewBox" and raw_attr != "0 0 320 300":
+                raise HTTPException(status_code=400, detail="Недопустимый формат изображения котика.")
+            elif attr == "aria-hidden" and raw_attr != "true":
+                raise HTTPException(status_code=400, detail="Недопустимый формат изображения котика.")
+    if element_count > 100:
+        raise HTTPException(status_code=400, detail="Изображение котика слишком сложное.")
+
+    ET.register_namespace("", svg_namespace)
+    safe_svg = ET.tostring(root, encoding="unicode", short_empty_elements=True)
+    return {"svg": safe_svg, **metadata}
+
+
+@app.post("/api/miniapp/cat/appearance")
+async def miniapp_lock_cat_appearance(request: Request) -> dict[str, object]:
+    body, user_id, chat_id = await _miniapp_payload(request)
+    db = _miniapp_db()
+    try:
+        cat = game._current_cat(db, chat_id, user_id)
+        if not cat:
+            raise HTTPException(status_code=404, detail="В этой беседе у тебя пока нет котика.")
+        saved = _read_appearance_snapshot(cat["appearance_snapshot"])
+        if saved is None:
+            snapshot = _validated_appearance_snapshot(body.get("appearance"), str(cat["color"]))
+            db.execute(
+                "UPDATE cats SET appearance_snapshot=? WHERE cat_id=? AND (appearance_snapshot IS NULL OR appearance_snapshot='')",
+                (json.dumps(snapshot, ensure_ascii=False), cat["cat_id"]),
+            )
+            db.commit()
+            row = db.execute(
+                "SELECT appearance_snapshot FROM cats WHERE cat_id=?", (cat["cat_id"],)
+            ).fetchone()
+            saved = _read_appearance_snapshot(row["appearance_snapshot"] if row else None)
+        if saved is None:
+            raise HTTPException(status_code=500, detail="Не удалось закрепить внешность котика.")
+        return {"appearance_snapshot": saved}
+    finally:
+        db.close()
+
+
+def _miniapp_cat_card(
+    db: sqlite3.Connection, chat_id: int, user_id: int, include_appearance: bool = False,
+) -> dict[str, object] | None:
+    cat = game._current_cat(db, chat_id, user_id)
+    if not cat:
+        return None
+    owner = db.execute(
+        "SELECT username,first_name FROM known_users WHERE chat_id=? AND user_id=?",
+        (chat_id, user_id),
+    ).fetchone()
+    username = str(owner["username"] or "") if owner else ""
+    first_name = str(owner["first_name"] or "участник") if owner else "участник"
+    card: dict[str, object] = {
+        "user_id": int(user_id),
+        "owner_name": first_name,
+        "username": username,
+        "owner_label": f"@{username}" if username else first_name,
+        "cat_name": str(cat["name"]),
+        "color": str(cat["color"]),
+        "appearance_seed": int(cat["cat_id"]),
+        "mood": int(cat["mood"]),
+        "max_mood": game.MAX_MOOD,
+        "in_shelter": bool(cat["in_shelter"]),
+        "tree_visible": social_game._tree_visible(db, int(cat["cat_id"])),
+        "has_family": bool(social_game._active_marriage(db, chat_id, user_id)),
+    }
+    if include_appearance:
+        card["appearance_snapshot"] = _read_appearance_snapshot(cat["appearance_snapshot"])
+    return card
+
+
+def _miniapp_pair(user_a: int, user_b: int) -> tuple[int, int]:
+    return (user_a, user_b) if user_a < user_b else (user_b, user_a)
+
+
+def _miniapp_friendship(
+    db: sqlite3.Connection, chat_id: int, user_a: int, user_b: int,
+) -> sqlite3.Row | None:
+    first, second = _miniapp_pair(user_a, user_b)
+    return db.execute(
+        "SELECT * FROM miniapp_friendships WHERE chat_id=? AND user_a=? AND user_b=?",
+        (chat_id, first, second),
+    ).fetchone()
+
+
+async def _miniapp_notify(db: sqlite3.Connection, user_id: int, text: str) -> bool:
+    private = db.execute(
+        "SELECT chat_id FROM private_chats WHERE user_id=?", (user_id,)
+    ).fetchone()
+    if not private:
+        return False
+    try:
+        await asyncio.to_thread(
+            telegram_api, "sendMessage", {"chat_id": int(private["chat_id"]), "text": text}
+        )
+        return True
+    except TelegramError as exc:
+        logging.info("Mini App notification was not delivered to user %s: %s", user_id, exc)
+        return False
+
+
+def _miniapp_social_state(
+    db: sqlite3.Connection, chat_id: int, user_id: int,
+) -> dict[str, object]:
+    if not _miniapp_cat_card(db, chat_id, user_id):
+        raise HTTPException(status_code=404, detail="Сначала создай котика в этой беседе.")
+
+    friendship_rows = db.execute(
+        "SELECT user_a,user_b FROM miniapp_friendships WHERE chat_id=? AND status='accepted' "
+        "AND (user_a=? OR user_b=?) ORDER BY updated_at DESC",
+        (chat_id, user_id, user_id),
+    ).fetchall()
+    friends: list[dict[str, object]] = []
+    for row in friendship_rows:
+        friend_id = int(row["user_b"] if int(row["user_a"]) == user_id else row["user_a"])
+        card = _miniapp_cat_card(db, chat_id, friend_id)
+        if card:
+            friends.append(card)
+
+    request_rows = db.execute(
+        "SELECT * FROM miniapp_friendships WHERE chat_id=? AND status='pending' "
+        "AND (user_a=? OR user_b=?) ORDER BY created_at DESC LIMIT 50",
+        (chat_id, user_id, user_id),
+    ).fetchall()
+    incoming_friends: list[dict[str, object]] = []
+    outgoing_friends: list[dict[str, object]] = []
+    for row in request_rows:
+        sender_id = int(row["requested_by"])
+        other_id = int(row["user_b"] if int(row["user_a"]) == user_id else row["user_a"])
+        card = _miniapp_cat_card(db, chat_id, other_id)
+        if not card:
+            continue
+        card["requester_id"] = sender_id
+        (outgoing_friends if sender_id == user_id else incoming_friends).append(card)
+
+    candidate_rows = db.execute(
+        "SELECT c.user_id FROM cats c WHERE c.chat_id=? AND c.user_id<>? AND c.cat_id=("
+        "SELECT MAX(c2.cat_id) FROM cats c2 WHERE c2.chat_id=c.chat_id AND c2.user_id=c.user_id) "
+        "ORDER BY c.name COLLATE NOCASE LIMIT 250",
+        (chat_id, user_id),
+    ).fetchall()
+    candidates: list[dict[str, object]] = []
+    for row in candidate_rows:
+        target_id = int(row["user_id"])
+        card = _miniapp_cat_card(db, chat_id, target_id)
+        if not card:
+            continue
+        relation = _miniapp_friendship(db, chat_id, user_id, target_id)
+        if not relation:
+            card["friend_status"] = "none"
+        elif relation["status"] == "accepted":
+            card["friend_status"] = "friends"
+        elif relation["status"] == "pending":
+            card["friend_status"] = "pending_out" if int(relation["requested_by"]) == user_id else "pending_in"
+        else:
+            card["friend_status"] = "none"
+        candidates.append(card)
+
+    marriage = social_game._active_marriage(db, chat_id, user_id)
+    family: dict[str, object] | None = None
+    if marriage:
+        partner_id = int(marriage["user_b"] if int(marriage["user_a"]) == user_id else marriage["user_a"])
+        family = {
+            "partner": _miniapp_cat_card(db, chat_id, partner_id, include_appearance=True),
+            "my_cat": _miniapp_cat_card(db, chat_id, user_id, include_appearance=True),
+            "married_on": str(marriage["married_on"] or ""),
+        }
+
+    marriage_rows = db.execute(
+        "SELECT applicant_id,target_id,created_at FROM miniapp_marriage_requests "
+        "WHERE chat_id=? AND status='pending' AND (applicant_id=? OR target_id=?) "
+        "ORDER BY created_at DESC LIMIT 20",
+        (chat_id, user_id, user_id),
+    ).fetchall()
+    incoming_marriages: list[dict[str, object]] = []
+    outgoing_marriages: list[dict[str, object]] = []
+    for row in marriage_rows:
+        applicant_id, target_id = int(row["applicant_id"]), int(row["target_id"])
+        card = _miniapp_cat_card(db, chat_id, applicant_id if target_id == user_id else target_id)
+        if not card:
+            continue
+        card["applicant_id"] = applicant_id
+        (outgoing_marriages if applicant_id == user_id else incoming_marriages).append(card)
+
+    own_cat = game._current_cat(db, chat_id, user_id)
+    return {
+        "friends": friends,
+        "candidates": candidates,
+        "friend_requests_in": incoming_friends,
+        "friend_requests_out": outgoing_friends,
+        "family": family,
+        "marriage_requests_in": incoming_marriages,
+        "marriage_requests_out": outgoing_marriages,
+        "stones": int(own_cat["stones"]),
+    }
+
+
+@app.post("/api/miniapp/social/state")
+async def miniapp_social_state(request: Request) -> dict[str, object]:
+    _body, user_id, chat_id = await _miniapp_payload(request)
+    db = _miniapp_db()
+    try:
+        db.execute("PRAGMA query_only=ON")
+        return _miniapp_social_state(db, chat_id, user_id)
+    finally:
+        db.close()
+
+
+@app.post("/api/miniapp/social/profile")
+async def miniapp_friend_profile(request: Request) -> dict[str, object]:
+    body, user_id, chat_id = await _miniapp_payload(request)
+    try:
+        target_id = int(body.get("target_id", 0))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Не получилось определить друга.") from None
+    if target_id <= 0 or target_id == user_id:
+        raise HTTPException(status_code=400, detail="Неверный пользователь.")
+    db = _miniapp_db()
+    try:
+        db.execute("PRAGMA query_only=ON")
+        relation = _miniapp_friendship(db, chat_id, user_id, target_id)
+        card = _miniapp_cat_card(db, chat_id, target_id, include_appearance=True) if relation and relation["status"] == "accepted" else None
+        if not card:
+            raise HTTPException(status_code=404, detail="Профиль доступен только подтверждённым друзьям.")
+        return card
+    finally:
+        db.close()
+
+
+@app.post("/api/miniapp/friends/request")
+async def miniapp_friend_request(request: Request) -> dict[str, object]:
+    body, user_id, chat_id = await _miniapp_payload(request)
+    try:
+        target_id = int(body.get("target_id", 0))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Не получилось определить друга.") from None
+    if target_id <= 0 or target_id == user_id:
+        raise HTTPException(status_code=400, detail="Нельзя отправить заявку самому себе.")
+    db = _miniapp_db()
+    try:
+        sender = _miniapp_cat_card(db, chat_id, user_id)
+        target = _miniapp_cat_card(db, chat_id, target_id)
+        if not sender or not target:
+            raise HTTPException(status_code=404, detail="Найти можно только участника этой беседы с котиком.")
+        first, second = _miniapp_pair(user_id, target_id)
+        now = int(time.time())
+        relation = _miniapp_friendship(db, chat_id, user_id, target_id)
+        if relation and relation["status"] == "accepted":
+            raise HTTPException(status_code=409, detail="Вы уже друзья.")
+        if relation and relation["status"] == "pending":
+            if int(relation["requested_by"]) == user_id:
+                raise HTTPException(status_code=409, detail="Заявка уже отправлена.")
+            raise HTTPException(status_code=409, detail="У тебя уже есть входящая заявка. Открой раздел «Друзья» и прими её.")
+        with db:
+            db.execute(
+                "INSERT INTO miniapp_friendships(chat_id,user_a,user_b,requested_by,status,created_at,updated_at) "
+                "VALUES(?,?,?,?,'pending',?,?) ON CONFLICT(chat_id,user_a,user_b) DO UPDATE SET "
+                "requested_by=excluded.requested_by,status='pending',created_at=excluded.created_at,updated_at=excluded.updated_at",
+                (chat_id, first, second, user_id, now, now),
+            )
+        delivered = await _miniapp_notify(
+            db, target_id,
+            f"🐾 {sender['owner_name']} ({sender['cat_name']}) отправил(а) тебе заявку в друзья. "
+            "Она появится в Mini App: /cat → Мой кот 2D → Котоуслуги → Друзья.",
+        )
+        return {"ok": True, "notified": delivered, "detail": "Заявка отправлена."}
+    finally:
+        db.close()
+
+
+@app.post("/api/miniapp/friends/respond")
+async def miniapp_friend_response(request: Request) -> dict[str, object]:
+    body, user_id, chat_id = await _miniapp_payload(request)
+    try:
+        requester_id = int(body.get("requester_id", 0))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Не получилось определить заявку.") from None
+    if requester_id <= 0 or requester_id == user_id:
+        raise HTTPException(status_code=400, detail="Неверная заявка.")
+    db = _miniapp_db()
+    try:
+        relation = _miniapp_friendship(db, chat_id, user_id, requester_id)
+        if not relation or relation["status"] != "pending" or int(relation["requested_by"]) != requester_id:
+            raise HTTPException(status_code=404, detail="Эта заявка уже закрыта.")
+        accepted = body.get("accept") is True
+        status = "accepted" if accepted else "declined"
+        with db:
+            db.execute(
+                "UPDATE miniapp_friendships SET status=?,updated_at=? WHERE chat_id=? AND user_a=? AND user_b=?",
+                (status, int(time.time()), chat_id, relation["user_a"], relation["user_b"]),
+            )
+        if accepted:
+            recipient = _miniapp_cat_card(db, chat_id, user_id)
+            await _miniapp_notify(
+                db, requester_id,
+                f"🐾 {recipient['owner_name']} принял(а) твою заявку в друзья. "
+                "Теперь вы можете смотреть профили котиков в Котоуслугах.",
+            )
+        return {"ok": True, "accepted": accepted}
+    finally:
+        db.close()
+
+
+@app.post("/api/miniapp/family/propose")
+async def miniapp_marriage_propose(request: Request) -> dict[str, object]:
+    body, user_id, chat_id = await _miniapp_payload(request)
+    try:
+        target_id = int(body.get("target_id", 0))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Не получилось определить друга.") from None
+    if target_id <= 0 or target_id == user_id:
+        raise HTTPException(status_code=400, detail="Неверный пользователь.")
+    db = _miniapp_db()
+    try:
+        applicant = _miniapp_cat_card(db, chat_id, user_id)
+        target = _miniapp_cat_card(db, chat_id, target_id)
+        relation = _miniapp_friendship(db, chat_id, user_id, target_id)
+        if not applicant or not target or not relation or relation["status"] != "accepted":
+            raise HTTPException(status_code=403, detail="Подать заявление можно только другу, который принял твою заявку.")
+        if social_game._active_marriage(db, chat_id, user_id) or social_game._active_marriage(db, chat_id, target_id):
+            raise HTTPException(status_code=409, detail="Один из вас уже состоит в семье.")
+        pending = db.execute(
+            "SELECT 1 FROM miniapp_marriage_requests WHERE chat_id=? AND status='pending' "
+            "AND (applicant_id IN (?,?) OR target_id IN (?,?)) LIMIT 1",
+            (chat_id, user_id, target_id, user_id, target_id),
+        ).fetchone()
+        if pending:
+            raise HTTPException(status_code=409, detail="У одного из вас уже есть ожидающее приглашение в ЗАГС.")
+        applicant_cat = game._current_cat(db, chat_id, user_id)
+        if not applicant_cat or int(applicant_cat["stones"]) < 10:
+            raise HTTPException(status_code=400, detail="Для заявления нужно 10 камушков.")
+        now = int(time.time())
+        with db:
+            if not game.change_stones(db, applicant_cat, -10, "заявление в ЗАГС", user_id, target["owner_name"]):
+                raise HTTPException(status_code=400, detail="Не хватает 10 камушков для заявления.")
+            db.execute(
+                "INSERT INTO miniapp_marriage_requests(chat_id,applicant_id,target_id,status,created_at) "
+                "VALUES(?,?,?,'pending',?)",
+                (chat_id, user_id, target_id, now),
+            )
+        delivered = await _miniapp_notify(
+            db, target_id,
+            f"💍 {applicant['owner_name']} ({applicant['cat_name']}) подал(а) заявление в ЗАГС. "
+            "Ответь в Mini App: /cat → Мой кот 2D → Котоуслуги → Моя семья.",
+        )
+        return {"ok": True, "notified": delivered, "detail": "Заявление отправлено за 10 камушков."}
+    finally:
+        db.close()
+
+
+@app.post("/api/miniapp/family/respond")
+async def miniapp_marriage_response(request: Request) -> dict[str, object]:
+    body, user_id, chat_id = await _miniapp_payload(request)
+    try:
+        applicant_id = int(body.get("applicant_id", 0))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Не получилось определить приглашение.") from None
+    if applicant_id <= 0 or applicant_id == user_id:
+        raise HTTPException(status_code=400, detail="Неверное приглашение.")
+    db = _miniapp_db()
+    try:
+        proposal = db.execute(
+            "SELECT * FROM miniapp_marriage_requests WHERE chat_id=? AND applicant_id=? AND target_id=? "
+            "AND status='pending' ORDER BY request_id DESC LIMIT 1",
+            (chat_id, applicant_id, user_id),
+        ).fetchone()
+        if not proposal:
+            raise HTTPException(status_code=404, detail="Приглашение уже закрыто.")
+        accepted = body.get("accept") is True
+        if accepted:
+            relation = _miniapp_friendship(db, chat_id, applicant_id, user_id)
+            if not relation or relation["status"] != "accepted":
+                raise HTTPException(status_code=409, detail="Вы больше не друзья. Заявление нельзя принять.")
+            if social_game._active_marriage(db, chat_id, applicant_id) or social_game._active_marriage(db, chat_id, user_id):
+                raise HTTPException(status_code=409, detail="Один из вас уже состоит в семье.")
+        today = game._today().isoformat()
+        status = "accepted" if accepted else "declined"
+        with db:
+            db.execute(
+                "UPDATE miniapp_marriage_requests SET status=?,responded_at=? WHERE request_id=? AND status='pending'",
+                (status, int(time.time()), proposal["request_id"]),
+            )
+            if accepted:
+                first, second = _miniapp_pair(applicant_id, user_id)
+                db.execute(
+                    "INSERT INTO marriages(chat_id,user_a,user_b,status,proposed_by,proposed_on,married_on,ended_on) "
+                    "VALUES(?,?,?,'married',?,?,?,NULL) ON CONFLICT(chat_id,user_a,user_b) DO UPDATE SET "
+                    "status='married',proposed_by=excluded.proposed_by,proposed_on=excluded.proposed_on,married_on=excluded.married_on,ended_on=NULL",
+                    (chat_id, first, second, applicant_id, today, today),
+                )
+                db.execute(
+                    "DELETE FROM marriage_weekly_rolls WHERE chat_id=? AND user_a=? AND user_b=?",
+                    (chat_id, first, second),
+                )
+        if accepted:
+            responder = _miniapp_cat_card(db, chat_id, user_id)
+            await _miniapp_notify(
+                db, applicant_id,
+                f"💍🎉 {responder['owner_name']} принял(а) заявление! Вы теперь семья. Открой Котоуслуги → Моя семья.",
+            )
+        else:
+            await _miniapp_notify(db, applicant_id, "💌 Твоё заявление в ЗАГС отклонили.")
+        return {"ok": True, "accepted": accepted}
+    finally:
+        db.close()
 
 
 @app.get("/")

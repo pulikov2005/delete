@@ -47,6 +47,9 @@
       border-radius:19px;
       background: radial-gradient(ellipse at 50% 42%, #fff9 0 31%, #f2d8be80 72%, transparent 100%);
     }
+    .cat-scene { width:100%; display:flex; align-items:center; justify-content:center; gap:2px; }
+    .cat-scene > .cat { width:74%; max-width:265px; min-width:0; flex:1 1 0; }
+    .cat-scene > .tree-art { width:24%; max-width:110px; min-width:48px; height:auto; flex:0 1 110px; }
     svg { width:min(100%, 340px); height:auto; display:block; }
     .name { margin: 13px 2px 0; text-align:center; font-size:23px; font-weight:750; }
     .look { margin:5px 2px 0; color:var(--muted); text-align:center; font-size:13px; }
@@ -58,6 +61,31 @@
     .stat span { color:var(--muted); font-size:12px; }
     .note { margin:14px 2px 2px; color:var(--muted); font-size:12px; line-height:1.45; text-align:center; }
     .state { margin: 14px 0 0; padding:14px; border-radius:16px; background:var(--panel); color:var(--muted); text-align:center; line-height:1.5; }
+    .service-entry { width:100%; margin-top:14px; padding:14px; border:1px solid var(--accent); border-radius:16px; color:var(--accent-ink); background:var(--accent); font:inherit; font-weight:700; }
+    .service-top { display:flex; align-items:center; gap:9px; margin-bottom:13px; }
+    .service-top button,.service-back { border:0; border-radius:12px; padding:9px 12px; color:var(--ink); background:color-mix(in srgb, var(--ink) 7%, transparent); font:inherit; }
+    .service-title { margin:10px 0 6px; font-size:22px; }
+    .service-copy { margin:0 0 13px; color:var(--muted); line-height:1.45; }
+    .service-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+    .service-tile { min-height:94px; border:1px solid var(--line); border-radius:16px; padding:14px 10px; color:var(--ink); background:color-mix(in srgb, var(--ink) 5%, transparent); font:inherit; font-weight:700; }
+    .service-list { display:grid; gap:9px; margin:12px 0; }
+    .service-row { display:flex; align-items:center; gap:10px; padding:11px; border:1px solid var(--line); border-radius:15px; background:color-mix(in srgb, var(--ink) 4%, transparent); }
+    .service-row-main { min-width:0; flex:1; }
+    .service-row-main strong,.service-row-main small { display:block; overflow-wrap:anywhere; }
+    .service-row-main small { margin-top:3px; color:var(--muted); }
+    .service-actions { display:flex; flex-wrap:wrap; gap:7px; margin-top:9px; }
+    .service-actions button,.service-primary { border:0; border-radius:12px; padding:10px 12px; color:var(--accent-ink); background:var(--accent); font:inherit; font-weight:650; }
+    .service-actions .secondary { color:var(--ink); background:color-mix(in srgb, var(--ink) 8%, transparent); }
+    .service-actions button:disabled { opacity:.55; }
+    .service-search { width:100%; padding:12px; border:1px solid var(--line); border-radius:13px; color:var(--ink); background:var(--panel); font:inherit; }
+    .service-status { margin:12px 0; padding:12px; border-radius:14px; background:color-mix(in srgb, var(--accent) 12%, transparent); line-height:1.45; }
+    .friend-cat-art { max-width:300px; margin:6px auto 12px; }
+    .couple-cats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+    .couple-cat { min-width:0; padding:10px 7px; border:1px solid var(--line); border-radius:14px; background:color-mix(in srgb, var(--ink) 4%, transparent); text-align:center; }
+    .couple-cat svg { width:100%; }
+    .couple-cat strong,.couple-cat small { display:block; overflow-wrap:anywhere; }
+    .couple-cat small { margin-top:4px; color:var(--muted); }
+    .service-error { color:#b43e48; }
     .hidden { display:none; }
     .paw { color:var(--accent); }
     @media (prefers-reduced-motion: no-preference) {
@@ -84,10 +112,14 @@
         <div class="stat"><b id="cat-stones"></b><span>камушки</span></div>
       </div>
       <p class="note" id="cat-note"></p>
+      <button id="open-services" class="service-entry" type="button">🖥 Котоуслуги</button>
     </section>
+    <section id="services-view" class="card hidden"><div id="services-content"></div></section>
   </main>
   <script>
     const tg = window.Telegram && window.Telegram.WebApp;
+    let currentCatData = null;
+    let socialData = null;
     if (tg) {
       tg.ready();
       tg.expand();
@@ -114,6 +146,7 @@
       return `rgb(${r},${g},${b})`;
     }
     function renderCat(cat) {
+      if (cat.appearance_snapshot && cat.appearance_snapshot.svg) return cat.appearance_snapshot;
       const random = rngFor(cat.appearance_seed);
       const coats = {
         "рыжий":["#d87937", "#e89a4e", "#c96d35"], "серый":["#9298a0", "#7f858e", "#a6a8aa"],
@@ -205,12 +238,232 @@
         </svg>`
       };
     }
+    function renderCatScene(cat, art = renderCat(cat)) {
+      if (!cat.tree_visible) return art.svg;
+      const tree = `<svg class="tree-art" viewBox="0 0 100 180" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ёлочка рядом с котиком">
+        <ellipse cx="50" cy="169" rx="39" ry="6" fill="#684d3920"/>
+        <path d="M45 134h10v20H45z" fill="#8a5939" stroke="#68402f" stroke-width="2"/>
+        <path d="M50 10l-8 12 7-1-18 25h11L22 70h12L10 106h80L66 70h12L58 46h11L51 22l7 1z" fill="#278153" stroke="#17583a" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M31 64q19 15 38 1M20 101q30 18 60 0" fill="none" stroke="#f2d27e" stroke-width="3" stroke-linecap="round" opacity=".9"/>
+        <path d="M50 2l3.5 7.3 8 .9-5.8 5.5 1.5 7.8-7.2-3.9-7.1 3.9 1.4-7.8-5.7-5.5 8-.9z" fill="#ffd45c" stroke="#d49b37" stroke-width="1.5"/>
+        <circle cx="38" cy="53" r="4.5" fill="#f36f64"/><circle cx="61" cy="58" r="4.5" fill="#6bb8ef"/>
+        <circle cx="48" cy="79" r="4.5" fill="#ffd45c"/><circle cx="67" cy="91" r="4.5" fill="#f28ab5"/>
+        <circle cx="30" cy="98" r="4.5" fill="#f36f64"/><circle cx="51" cy="113" r="4.5" fill="#6bb8ef"/>
+        <path d="M34 151h32l-4 17H38z" fill="#c75a42" stroke="#8f3d32" stroke-width="2"/>
+        <path d="M49 153v14m-7-7h16" stroke="#f3d28a" stroke-width="3"/>
+      </svg>`;
+      return `<div class="cat-scene">${art.svg}${tree}</div>`;
+    }
     function showError(message) {
       document.getElementById("loading").classList.add("hidden");
       const box = document.getElementById("error");
       box.textContent = message;
       box.classList.remove("hidden");
     }
+    const servicesView = document.getElementById("services-view");
+    const servicesContent = document.getElementById("services-content");
+
+    async function apiPost(path, payload = {}) {
+      const response = await fetch(`/api/miniapp/${path}`, {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({init_data: tg.initData, ...payload})
+      });
+      const raw = await response.text();
+      let data;
+      try { data = JSON.parse(raw); }
+      catch (_) { throw new Error("Сервис временно недоступен. Попробуй ещё раз."); }
+      if (!response.ok) throw new Error(data.detail || "Не получилось выполнить действие.");
+      return data;
+    }
+
+    function showServiceError(error, backAction = "services-home") {
+      servicesContent.insertAdjacentHTML("beforeend",
+        `<p class="service-status service-error">${escapeHtml(error.message || String(error))}</p>` +
+        `<button class="service-back" data-action="${backAction}">← Назад</button>`);
+    }
+
+    function serviceHeader(title, backAction = "services-home", backText = "← Котоуслуги") {
+      return `<div class="service-top"><button data-action="${backAction}">${backText}</button></div><h2 class="service-title">${title}</h2>`;
+    }
+
+    function openServices() {
+      document.getElementById("profile").classList.add("hidden");
+      servicesView.classList.remove("hidden");
+      servicesContent.innerHTML = `<section class="state">Открываю Котоуслуги…</section>`;
+      apiPost("social/state").then(data => {
+        socialData = data;
+        renderServicesHome();
+      }).catch(error => showServiceError(error, "back-cat"));
+    }
+
+    function renderServicesHome() {
+      const pending = (socialData?.friend_requests_in?.length || 0) + (socialData?.marriage_requests_in?.length || 0);
+      servicesContent.innerHTML = `
+        <div class="service-top"><button data-action="back-cat">← К котику</button></div>
+        <h2 class="service-title">🖥 Котоуслуги</h2>
+        <p class="service-copy">Друзья, профили котиков и семейные дела.</p>
+        ${pending ? `<div class="service-status">💌 У тебя новых приглашений: ${pending}</div>` : ""}
+        <div class="service-grid">
+          <button class="service-tile" data-action="friends">👥<br>Друзья<br><small>${socialData.friends.length}</small></button>
+          <button class="service-tile" data-action="family">💍<br>Моя семья</button>
+        </div>`;
+    }
+
+    function serviceRow(card, actions = "") {
+      const search = [card.cat_name, card.owner_name, card.owner_label, card.username]
+        .filter(Boolean).join(" ").toLocaleLowerCase("ru");
+      return `<article class="service-row" data-search="${escapeHtml(search)}">
+        <div class="service-row-main"><strong>🐱 ${escapeHtml(card.cat_name)}</strong>
+        <small>Владелец: ${escapeHtml(card.owner_label)}</small>${actions}</div></article>`;
+    }
+
+    function renderFriendsPage() {
+      const incoming = socialData.friend_requests_in.map(card => serviceRow(card,
+        `<div class="service-actions"><button data-action="friend-accept" data-user="${card.requester_id}">Принять</button>` +
+        `<button class="secondary" data-action="friend-decline" data-user="${card.requester_id}">Отклонить</button></div>`)).join("");
+      const outgoing = socialData.friend_requests_out.map(card => serviceRow(card,
+        `<div class="service-actions"><button class="secondary" disabled>Заявка отправлена</button></div>`)).join("");
+      const friends = socialData.friends.map(card => serviceRow(card,
+        `<div class="service-actions"><button data-action="friend-profile" data-user="${card.user_id}">Профиль котика</button></div>`)).join("");
+      servicesContent.innerHTML = `${serviceHeader("Друзья")}
+        <button class="service-primary" data-action="directory">＋ Добавить друга</button>
+        ${incoming ? `<h3>Входящие заявки</h3><div class="service-list">${incoming}</div>` : ""}
+        ${outgoing ? `<h3>Отправленные заявки</h3><div class="service-list">${outgoing}</div><p class="service-copy">Если друг не запускал личный чат с ботом, заявка появится у него в Котоуслугах при следующем открытии.</p>` : ""}
+        <h3>Мои друзья · ${socialData.friends.length}</h3>
+        ${friends ? `<div class="service-list">${friends}</div>` : `<p class="service-status">У тебя пока нет друзей. Найди котика в беседе и отправь ему предложение подружиться.</p>`}`;
+    }
+
+    function directoryRow(card) {
+      let actions = "";
+      if (card.friend_status === "friends") {
+        actions = `<div class="service-actions"><button data-action="friend-profile" data-user="${card.user_id}">Открыть профиль</button></div>`;
+      } else if (card.friend_status === "pending_out") {
+        actions = `<div class="service-actions"><button class="secondary" disabled>Заявка отправлена</button></div>`;
+      } else if (card.friend_status === "pending_in") {
+        actions = `<div class="service-actions"><button data-action="friend-accept" data-user="${card.user_id}">Принять заявку</button>` +
+          `<button class="secondary" data-action="friend-decline" data-user="${card.user_id}">Отклонить</button></div>`;
+      } else {
+        actions = `<div class="service-actions"><button data-action="friend-request" data-user="${card.user_id}">Предложить дружбу</button></div>`;
+      }
+      return serviceRow(card, actions);
+    }
+
+    function renderDirectory() {
+      servicesContent.innerHTML = `${serviceHeader("Добавить друга", "friends", "← Друзья")}
+        <p class="service-copy">Выбери участника беседы с котиком. Он должен принять приглашение.</p>
+        <input id="friend-search" class="service-search" type="search" placeholder="Имя кота, владелец или @username" autocomplete="off">
+        <div class="service-list" id="directory-list">${socialData.candidates.map(directoryRow).join("") || `<p class="service-status">Пока не нашёл участников с котиками.</p>`}</div>`;
+    }
+
+    function renderFriendProfile(card) {
+      const art = renderCat(card);
+      servicesContent.innerHTML = `${serviceHeader("Профиль котика", "friends", "← Друзья")}
+        <div class="friend-cat-art">${renderCatScene(card, art)}</div>
+        <h3 class="name">${escapeHtml(card.cat_name)}</h3>
+        <p class="service-copy" style="text-align:center">Владелец: ${escapeHtml(card.owner_label)}</p>`;
+    }
+
+    function renderOwnFamilyCat() {
+      const art = renderCat(currentCatData);
+      servicesContent.innerHTML = `${serviceHeader("Профиль котика", "family", "← Моя семья")}
+        <div class="friend-cat-art">${renderCatScene(currentCatData, art)}</div>
+        <h3 class="name">${escapeHtml(currentCatData.name)}</h3>
+        <p class="service-copy" style="text-align:center">Твой котик</p>`;
+    }
+
+    function renderFamilyPage() {
+      const incoming = socialData.marriage_requests_in.map(card => serviceRow(card,
+        `<div class="service-actions"><button data-action="marriage-accept" data-user="${card.applicant_id}">Принять</button>` +
+        `<button class="secondary" data-action="marriage-decline" data-user="${card.applicant_id}">Отклонить</button></div>`)).join("");
+      const outgoing = socialData.marriage_requests_out.map(card => serviceRow(card,
+        `<div class="service-actions"><button class="secondary" disabled>Заявление отправлено</button></div>`)).join("");
+      let body = "";
+      if (socialData.family) {
+        const family = socialData.family;
+        const partner = family.partner;
+        const own = family.my_cat;
+        const ownArt = renderCat(own);
+        const partnerArt = renderCat(partner);
+        body = `<p class="service-status">Ты в паре с ${escapeHtml(partner.owner_label)} с котиком «${escapeHtml(partner.cat_name)}».</p>
+          <div class="couple-cats">
+            <button class="couple-cat" data-action="own-family-cat">${renderCatScene(own, ownArt)}<strong>${escapeHtml(own.cat_name)}</strong><small>Твой котик · профиль</small></button>
+            <button class="couple-cat" data-action="friend-profile" data-user="${partner.user_id}">${renderCatScene(partner, partnerArt)}<strong>${escapeHtml(partner.cat_name)}</strong><small>${escapeHtml(partner.owner_label)} · профиль</small></button>
+          </div>`;
+      } else {
+        const eligibleFriends = socialData.friends.filter(card => !card.has_family);
+        const friends = eligibleFriends.map(card => serviceRow(card,
+          `<div class="service-actions"><button data-action="family-propose" data-user="${card.user_id}" ${socialData.stones < 10 ? "disabled" : ""}>Подать заявление · 10 🪨</button></div>`)).join("");
+        body = `<p class="service-status">У тебя пока нет семьи. Подать заявление можно только другу, с которым вы уже приняли заявки в друзья.</p>
+          <p class="service-copy">Твой баланс: ${socialData.stones} 🪨</p>
+          ${socialData.friends.length ? `<h3>Выбери друга</h3><div class="service-list">${friends || `<p class="service-status">Среди друзей пока нет свободных для брака котиков.</p>`}</div>` : `<button class="service-primary" data-action="friends">Сначала добавить друга</button>`}`;
+      }
+      servicesContent.innerHTML = `${serviceHeader("Моя семья")}
+        ${incoming ? `<h3>Приглашение в ЗАГС</h3><div class="service-list">${incoming}</div>` : ""}
+        ${outgoing ? `<h3>Мои заявления</h3><div class="service-list">${outgoing}</div><p class="service-copy">Если друг не запускал личный чат с ботом, приглашение появится у него в Котоуслугах при следующем открытии.</p>` : ""}${body}`;
+    }
+
+    async function refreshSocial() {
+      socialData = await apiPost("social/state");
+    }
+
+    document.getElementById("open-services").addEventListener("click", openServices);
+    document.getElementById("services-content").addEventListener("input", event => {
+      if (event.target.id !== "friend-search") return;
+      const query = event.target.value.toLocaleLowerCase("ru").trim();
+      document.querySelectorAll("#directory-list [data-search]").forEach(row => {
+        row.classList.toggle("hidden", query && !row.dataset.search.includes(query));
+      });
+    });
+    document.getElementById("services-content").addEventListener("click", async event => {
+      const button = event.target.closest("[data-action]");
+      if (!button || button.disabled) return;
+      const action = button.dataset.action;
+      const targetId = Number(button.dataset.user || 0);
+      try {
+        if (action === "back-cat") {
+          servicesView.classList.add("hidden");
+          document.getElementById("profile").classList.remove("hidden");
+          return;
+        }
+        if (action === "services-home") { renderServicesHome(); return; }
+        if (action === "friends") { renderFriendsPage(); return; }
+        if (action === "directory") { renderDirectory(); return; }
+        if (action === "family") { renderFamilyPage(); return; }
+        if (action === "friend-profile") {
+          servicesContent.innerHTML = `<section class="state">Загружаю профиль котика…</section>`;
+          renderFriendProfile(await apiPost("social/profile", {target_id: targetId}));
+          return;
+        }
+        if (action === "own-family-cat") { renderOwnFamilyCat(); return; }
+        if (action === "friend-request") {
+          await apiPost("friends/request", {target_id: targetId});
+          await refreshSocial();
+          renderFriendsPage();
+          return;
+        }
+        if (action === "friend-accept" || action === "friend-decline") {
+          await apiPost("friends/respond", {requester_id: targetId, accept: action === "friend-accept"});
+          await refreshSocial();
+          renderFriendsPage();
+          return;
+        }
+        if (action === "family-propose") {
+          await apiPost("family/propose", {target_id: targetId});
+          await refreshSocial();
+          renderFamilyPage();
+          return;
+        }
+        if (action === "marriage-accept" || action === "marriage-decline") {
+          await apiPost("family/respond", {applicant_id: targetId, accept: action === "marriage-accept"});
+          await refreshSocial();
+          renderFamilyPage();
+        }
+      } catch (error) {
+        showServiceError(error, action.startsWith("friend") ? "friends" : "family");
+      }
+    });
+
     async function start() {
       if (!tg || !tg.initData) {
         showError("Открой котика из Telegram кнопкой «Мой кот 2D» в карточке /cat.");
@@ -230,15 +483,26 @@
           throw new Error(`Сервер не смог загрузить котика (ошибка ${response.status}). Попробуй ещё раз; если повторится — сообщи администратору.`);
         }
         if (!response.ok) throw new Error(data.detail || "Не удалось загрузить котика.");
-        const art = renderCat(data);
-        document.getElementById("cat-art").innerHTML = art.svg;
+        currentCatData = data;
+        let art = renderCat(data);
+        if (!data.appearance_snapshot) {
+          try {
+            const locked = await apiPost("cat/appearance", {appearance: art});
+            data.appearance_snapshot = locked.appearance_snapshot;
+            currentCatData.appearance_snapshot = locked.appearance_snapshot;
+            art = renderCat(data);
+          } catch (snapshotError) {
+            console.warn("Не удалось сохранить внешность котика:", snapshotError);
+          }
+        }
+        document.getElementById("cat-art").innerHTML = renderCatScene(data, art);
         document.getElementById("cat-name").textContent = data.name;
         const look = [art.label];
         if (!(["трёхцветный окрас", "лысый"].includes(art.pattern))) look.push(art.pattern);
         if (art.tailLabel) look.push(art.tailLabel);
         look.push(`${art.eye} глаза`);
         document.getElementById("cat-look").textContent = look.join(" · ");
-        const badges = [art.accessory];
+        const badges = [`Украшение: ${art.accessory}`];
         if (data.in_shelter) badges.push("ждёт выкупа из приюта");
         document.getElementById("cat-traits").innerHTML = badges.map(x => `<span class="chip">${escapeHtml(x)}</span>`).join("");
         document.getElementById("cat-mood").textContent = `${data.mood}/${data.max_mood}`;

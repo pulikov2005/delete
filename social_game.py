@@ -91,15 +91,19 @@ FORTUNES_2027 = (
 )
 
 ITEMS = {
-    "feeder": ("Автокормушка", 25, "кормит котика до трёх дней"),
+    "feeder": ("Автокормушка", 25, "вмещает запас корма до трёх дней"),
+    "tree": ("Ёлочка", 20, "украшает профиль котика в Mini App"),
     "robbery": ("Устроить грабёж", ROBBERY_COST, "одна попытка"),
     "investigation": ("Провести расследование", INVESTIGATION_COST, "одна попытка"),
 }
 ITEM_INFO = {
-    "feeder": "Помогает кормить котика 3 дня без твоего присутствия. Пополнить кормушку можно рыбками через инвентарь.",
+    "feeder": "Автокормушка 1 уровня вмещает 3 рыбки. Пополняй её через инвентарь. Можно улучшить: 2 уровень — до 10 рыбок за 50 камушков, 3 уровень — до 30 рыбок ещё за 70 камушков. Одна рыбка автоматически расходуется за каждый день, когда ты сам не покормил котика.",
+    "tree": "Ёлочка появится рядом с котиком в Mini App и в профиле для друзей. После покупки её можно включить или скрыть через инвентарь.",
     "robbery": "Раз в неделю можно кого-то обокрасть. При успехе (70%) котик заберёт 40% его камушков — максимум 50 — и до одной рыбки. Но учти: тебя могут поймать! Для полной анонимности покупка и выбор цели проходят в личке с ботом.",
     "investigation": "Обокрали, да? Вот шпана нынче пошла! Я могу предложить тебе своего хорошего адвоката… Возможно, он сможет помочь. В течение суток после кражи шанс раскрыть её — 50%. При успехе украденное вернётся, а виновник получит штраф до 4 камушков и запрет на грабёж на 7 дней.",
 }
+FEEDER_LEVEL_CAPACITY = {1: 3, 2: 10, 3: 30}
+FEEDER_UPGRADE_COST = {2: 50, 3: 70}
 ITEM_ALIASES = {
     "feeder": "feeder", "autofeeder": "feeder", "кормушка": "feeder", "автокормушка": "feeder",
     "robbery": "robbery", "грабеж": "robbery", "грабёж": "robbery", "rob": "robbery",
@@ -183,6 +187,29 @@ def setup_db(db: sqlite3.Connection) -> None:
             kitten_id INTEGER NOT NULL,
             PRIMARY KEY(chat_id,user_id)
         );
+        CREATE TABLE IF NOT EXISTS miniapp_friendships (
+            chat_id INTEGER NOT NULL,
+            user_a INTEGER NOT NULL,
+            user_b INTEGER NOT NULL,
+            requested_by INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY(chat_id,user_a,user_b)
+        );
+        CREATE INDEX IF NOT EXISTS miniapp_friendships_inbox
+            ON miniapp_friendships(chat_id,status,user_b,requested_by);
+        CREATE TABLE IF NOT EXISTS miniapp_marriage_requests (
+            request_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            chat_id INTEGER NOT NULL,
+            applicant_id INTEGER NOT NULL,
+            target_id INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at INTEGER NOT NULL,
+            responded_at INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS miniapp_marriage_requests_inbox
+            ON miniapp_marriage_requests(chat_id,status,target_id,applicant_id);
         CREATE TABLE IF NOT EXISTS ttt_games (
             game_id INTEGER PRIMARY KEY AUTOINCREMENT,
             chat_id INTEGER NOT NULL,
@@ -378,6 +405,9 @@ def setup_db(db: sqlite3.Connection) -> None:
         );
         """
     )
+    item_columns = {row["name"] for row in db.execute("PRAGMA table_info(cat_items)").fetchall()}
+    if "is_active" not in item_columns:
+        db.execute("ALTER TABLE cat_items ADD COLUMN is_active INTEGER NOT NULL DEFAULT 0")
     ttt_columns = {row["name"] for row in db.execute("PRAGMA table_info(ttt_games)").fetchall()}
     crime_columns = {row["name"] for row in db.execute("PRAGMA table_info(crime_sessions)").fetchall()}
     for column, definition in (("paid", "INTEGER NOT NULL DEFAULT 1"),):
@@ -861,8 +891,7 @@ def finalize_auto_feed(
     current = db.execute(
         "SELECT feeder_food,mood,in_shelter FROM cats WHERE cat_id=?", (cat["cat_id"],)
     ).fetchone()
-    if (not current or int(current["feeder_food"]) < 1 or int(current["in_shelter"] or 0)
-            or (int(current["mood"]) >= game._max_mood(cat) and daily["task"] != "feed")):
+    if not current or int(current["feeder_food"]) < 1 or int(current["in_shelter"] or 0):
         return daily
     mood_room = max(0, game._max_mood(cat) - int(current["mood"]))
     mood_added = min(mood_room, 3 + mood_bonus_for_cat(db, cat))
@@ -1299,6 +1328,14 @@ def _marriage_command(
     user_id = int(message.get("from", {}).get("id", 0))
     today = game._today()
 
+    if command in {"marry", "acceptmarriage", "declinemarriage", "cancelmarriage"}:
+        send(
+            chat_id,
+            "💍 Заявления и ответы теперь в Mini App: открой /cat → «Мой кот 2D» → «Котоуслуги» → «Моя семья».",
+            reply_markup={"inline_keyboard": [[game._cat_2d_button(chat_id, user_id)]]},
+        )
+        return
+
     if command == "family":
         relation = _active_relationship(db, chat_id, user_id)
         marriage = _active_marriage(db, chat_id, user_id)
@@ -1311,10 +1348,10 @@ def _marriage_command(
             days = max(0, (today - date.fromisoformat(relation["created_on"])).days)
             status = (
                 f"💞 Вы в паре с {_display_user(db, chat_id, partner_id)} {days} дней. "
-                f"Для предложения нужно {MARRIAGE_WAIT_DAYS} дней и доверие {MARRIAGE_TRUST_REQUIRED}/100."
+                "Заявление в ЗАГС можно подать через Котоуслуги за 10 камушков."
             )
         else:
-            status = "Ты пока не в паре. Начните с взаимных /kiss в разные дни."
+            status = "Ты пока не в семье. Добавь друга в Котоуслугах и подай заявление в ЗАГС за 10 камушков."
         kittens = (
             _pair_kittens(db, chat_id, user_id, partner_id)
             if partner_id is not None
@@ -1772,13 +1809,48 @@ def _item_count(db: sqlite3.Connection, cat_id: int, item_key: str) -> int:
     return int(row["quantity"]) if row else 0
 
 
+def _tree_visible(db: sqlite3.Connection, cat_id: int) -> bool:
+    row = db.execute(
+        "SELECT is_active FROM cat_items WHERE cat_id=? AND item_key='tree' AND quantity>0",
+        (cat_id,),
+    ).fetchone()
+    return bool(row and row["is_active"])
+
+
+def _feeder_capacity(cat: sqlite3.Row) -> int:
+    level = min(3, max(1, int(cat["feeder_level"] or 1)))
+    return FEEDER_LEVEL_CAPACITY[level]
+
+
+def _upgrade_feeder(
+    db: sqlite3.Connection, user_id: int, cat: sqlite3.Row, target_level: int,
+) -> str:
+    if not _item_count(db, int(cat["cat_id"]), "feeder"):
+        return "Сначала купи автокормушку в магазине котика."
+    current_level = min(3, max(1, int(cat["feeder_level"] or 1)))
+    if target_level != current_level + 1 or target_level not in FEEDER_UPGRADE_COST:
+        return f"Сейчас у котика автокормушка {current_level} уровня. Улучшать можно по порядку до 3 уровня."
+    cost = FEEDER_UPGRADE_COST[target_level]
+    if not game.change_stones(
+        db, cat, -cost, "улучшение автокормушки", user_id,
+        f"уровень {current_level} → {target_level}",
+    ):
+        return f"Для улучшения до {target_level} уровня нужно {cost} камушков. Сейчас у котика {cat['stones']}."
+    db.execute("UPDATE cats SET feeder_level=? WHERE cat_id=?", (target_level, cat["cat_id"]))
+    db.commit()
+    capacity = FEEDER_LEVEL_CAPACITY[target_level]
+    return f"⬆️ Автокормушка улучшена до {target_level} уровня! Теперь она вмещает {capacity} рыбок. Потрачено {cost} камушков."
+
+
 def _purchase_item(
     db: sqlite3.Connection, user_id: int,
     cat: sqlite3.Row, item_key: str,
 ) -> str:
     title, cost, _detail = ITEMS[item_key]
-    if item_key == "feeder" and _item_count(db, int(cat["cat_id"]), item_key):
-        return "У котика уже есть автокормушка. Пополнить её можно в разделе «Инвентарь» команды /cat."
+    if item_key in {"feeder", "tree"} and _item_count(db, int(cat["cat_id"]), item_key):
+        if item_key == "feeder":
+            return "У котика уже есть автокормушка. Пополнить её можно в разделе «Инвентарь» команды /cat."
+        return "У котика уже есть ёлочка. Показывай или скрывай её через инвентарь команды /cat."
     if int(cat["stones"]) < cost:
         return f"{title} стоит {cost} камушков, сейчас у котика {cat['stones']}."
     game.change_stones(db, cat, -cost, "покупка предмета", user_id, title)
@@ -1788,6 +1860,8 @@ def _purchase_item(
         (cat["cat_id"], item_key),
     )
     db.commit()
+    if item_key == "tree":
+        return f"🎄 Ёлочка куплена! Потрачено {cost} камушков. Включить её можно в инвентаре команды /cat."
     return f"🛍️ Куплено: {title}. Потрачено {cost} камушков."
 
 
@@ -1798,7 +1872,7 @@ def _shop_page(
     buttons: list[list[dict[str, str]]] = []
     for key, (title, cost, _detail) in ITEMS.items():
         quantity = _item_count(db, int(cat["cat_id"]), key)
-        stock = " · уже есть" if key == "feeder" and quantity else ""
+        stock = " · уже есть" if key in {"feeder", "tree"} and quantity else ""
         buttons.append([{
             "text": f"{title} · {cost} 🪨{stock}",
             "callback_data": f"shop:item:{user_id}:{key}",
@@ -1813,13 +1887,14 @@ def _shop_item_page(
 ) -> tuple[str, dict[str, Any]]:
     title, cost, _detail = ITEMS[item_key]
     quantity = _item_count(db, int(cat["cat_id"]), item_key)
-    state = "\nУже есть у котика." if item_key == "feeder" and quantity else ""
+    unique_item = item_key in {"feeder", "tree"}
+    state = "\nУже есть у котика." if unique_item and quantity else ""
     text = (
         f"🛍️ {title}\nЦена: {cost} камушков\n"
         f"Баланс котика: {cat['stones']} камушков\n\n{ITEM_INFO[item_key]}{state}"
     )
     buttons: list[list[dict[str, str]]] = []
-    if not (item_key == "feeder" and quantity):
+    if not (unique_item and quantity):
         if item_key == "robbery" and bot_username:
             token = _create_crime_session(
                 db, int(cat["chat_id"]), user_id, item_key, paid=False,
@@ -1840,18 +1915,19 @@ def _shop_item_page(
 def _refill_feeder(db: sqlite3.Connection, cat: sqlite3.Row) -> str:
     if not _item_count(db, int(cat["cat_id"]), "feeder"):
         return "У котика пока нет автокормушки. Её можно купить в магазине из /cat."
-    room = max(0, 3 - int(cat["feeder_food"]))
+    capacity = _feeder_capacity(cat)
+    room = max(0, capacity - int(cat["feeder_food"]))
     load = min(room, int(cat["fish"]))
     if load < 1:
         if room < 1:
-            return "Автокормушка уже полная: 3/3 рыбок."
+            return f"Автокормушка уже полная: {capacity}/{capacity} рыбок."
         return "Для автокормушки нужна рыбка. Рыбки пополняются за обычные сообщения в беседе."
     db.execute(
         "UPDATE cats SET fish=fish-?,feeder_food=feeder_food+? WHERE cat_id=?",
         (load, load, cat["cat_id"]),
     )
     db.commit()
-    return f"🤖 Автокормушка пополнена на {load} {_count_form(load, 'день', 'дня', 'дней')}: теперь в ней {int(cat['feeder_food']) + load}/3 рыбок."
+    return f"🤖 Автокормушка пополнена на {load} {_count_form(load, 'день', 'дня', 'дней')}: теперь в ней {int(cat['feeder_food']) + load}/{capacity} рыбок."
 
 
 def _inventory_page(db: sqlite3.Connection, cat: sqlite3.Row, user_id: int) -> tuple[str, dict[str, Any]]:
@@ -1866,8 +1942,27 @@ def _inventory_page(db: sqlite3.Connection, cat: sqlite3.Row, user_id: int) -> t
         lines.append("Пока здесь пусто.")
     buttons: list[list[dict[str, str]]] = []
     if _item_count(db, int(cat["cat_id"]), "feeder"):
-        lines.append(f"🤖 Автокормушка: {int(cat['feeder_food'])}/3 рыбок")
+        level = min(3, max(1, int(cat["feeder_level"] or 1)))
+        capacity = _feeder_capacity(cat)
+        lines.append(
+            f"🤖 Автокормушка · уровень {level}: {int(cat['feeder_food'])}/{capacity} рыбок "
+            f"(до {capacity} дней без ручного кормления)"
+        )
         buttons.append([{"text": "🤖 Пополнить автокормушку", "callback_data": f"shop:refill:{user_id}"}])
+        if level < 3:
+            next_level = level + 1
+            cost = FEEDER_UPGRADE_COST[next_level]
+            buttons.append([{
+                "text": f"⬆️ Улучшить до {next_level} уровня · {cost} 🪨",
+                "callback_data": f"shop:upgrade:{user_id}:{next_level}",
+            }])
+    if _item_count(db, int(cat["cat_id"]), "tree"):
+        visible = _tree_visible(db, int(cat["cat_id"]))
+        lines.append(f"🎄 Ёлочка: {'показывается в Mini App' if visible else 'скрыта'}")
+        buttons.append([{
+            "text": "🙈 Скрыть ёлочку" if visible else "🎄 Показать ёлочку",
+            "callback_data": f"shop:tree:{user_id}",
+        }])
     buttons.extend([
         [{"text": "🛒 Магазин", "callback_data": f"shop:open:{user_id}"}],
         [{"text": "🐱 Назад к котику", "callback_data": f"cat:profile:{user_id}"}],
@@ -1896,7 +1991,10 @@ def _item_command(
         else:
             lines.append("Пока пусто.")
         if _item_count(db, int(cat["cat_id"]), "feeder"):
-            lines.append(f"Автокормушка загружена: {cat['feeder_food']}/3 рыбок.")
+            lines.append(
+                f"Автокормушка {int(cat['feeder_level'] or 1)} уровня загружена: "
+                f"{cat['feeder_food']}/{_feeder_capacity(cat)} рыбок."
+            )
         send(chat_id, "\n".join(lines))
         return
     if not args:
@@ -2362,8 +2460,34 @@ def handle_shop_callback(
         edit_message(chat_id, message_id, text, markup)
         answer_callback(query_id, "Инвентарь")
         return True
+    if action == "tree":
+        if not _item_count(db, int(cat["cat_id"]), "tree"):
+            answer_callback(query_id, "Сначала купи ёлочку в магазине.")
+            return True
+        visible = not _tree_visible(db, int(cat["cat_id"]))
+        db.execute(
+            "UPDATE cat_items SET is_active=? WHERE cat_id=? AND item_key='tree' AND quantity>0",
+            (int(visible), cat["cat_id"]),
+        )
+        db.commit()
+        text, markup = _inventory_page(db, cat, user_id)
+        edit_message(chat_id, message_id, text, markup)
+        answer_callback(query_id, "Ёлочка показывается в Mini App." if visible else "Ёлочка скрыта.")
+        return True
     if action == "refill":
         result = _refill_feeder(db, cat)
+        cat = game._current_cat(db, chat_id, user_id)
+        text, markup = _inventory_page(db, cat, user_id)
+        edit_message(chat_id, message_id, f"{result}\n\n{text}", markup)
+        answer_callback(query_id, result[:190])
+        return True
+    if action == "upgrade":
+        try:
+            target_level = int(item_key)
+        except ValueError:
+            answer_callback(query_id, "Не получилось определить уровень улучшения.")
+            return True
+        result = _upgrade_feeder(db, user_id, cat, target_level)
         cat = game._current_cat(db, chat_id, user_id)
         text, markup = _inventory_page(db, cat, user_id)
         edit_message(chat_id, message_id, f"{result}\n\n{text}", markup)
