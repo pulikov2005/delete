@@ -97,6 +97,57 @@ def api(method: str, payload: dict[str, Any] | None = None) -> Any:
     return result.get("result")
 
 
+def _is_transient_telegram_error(exc: TelegramError) -> bool:
+    message = str(exc).casefold()
+    return any(
+        marker in message
+        for marker in (
+            "network error", "bad gateway", "gateway timeout", "service unavailable",
+            "too many requests", "internal server error", "timed out", "connection reset",
+        )
+    )
+
+
+def _api_until_available(method: str, payload: dict[str, Any] | None = None) -> Any:
+    delay = 3
+    while True:
+        try:
+            return api(method, payload)
+        except TelegramError as exc:
+            if not _is_transient_telegram_error(exc):
+                raise
+            logging.warning(
+                "Telegram is temporarily unavailable during startup (%s); retrying in %s seconds",
+                exc,
+                delay,
+            )
+            time.sleep(delay)
+            delay = min(delay * 2, 60)
+
+
+def _register_bot_commands() -> bool:
+    try:
+        api(
+            "setMyCommands",
+            {
+                "commands": [
+                    {"command": "help", "description": "Справка по командам"},
+                    {"command": "cat", "description": "Создать котика или открыть свою карточку"},
+                    {"command": "play", "description": "Открыть меню игр"},
+                    {"command": "leaderboard", "description": "Таблица лидеров за всё время"},
+                ]
+            },
+        )
+    except TelegramError as exc:
+        if _is_transient_telegram_error(exc):
+            logging.warning("Could not set Telegram command menu yet; will retry: %s", exc)
+            return False
+        logging.error("Could not register Telegram command menu: %s", exc)
+        return True
+    logging.info("Telegram command menu registered")
+    return True
+
+
 def backfill_activity_from_game_stats(db: sqlite3.Connection, chat_id: int | None = None) -> None:
     query = (
         "SELECT u.chat_id,u.user_id,MAX(d.day) AS last_day "
@@ -1655,27 +1706,23 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     db = connect_db()
     AUTO_DELETE_DB = db
-    me = api("getMe")
+    me = _api_until_available("getMe")
     bot_username = me.get("username", "")
     if not bot_username:
         raise SystemExit("Telegram did not return a bot username.")
     game.set_bot_username(bot_username)
-    api(
-        "setMyCommands",
-        {
-            "commands": [
-                {"command": "help", "description": "Справка по командам"},
-                {"command": "cat", "description": "Создать котика или открыть свою карточку"},
-                {"command": "play", "description": "Открыть меню игр"},
-                {"command": "leaderboard", "description": "Таблица лидеров за всё время"},
-            ]
-        },
-    )
+    commands_registered = _register_bot_commands()
+    command_retry_delay = 60
+    next_command_retry_at = time.monotonic() + command_retry_delay
     logging.info("Cat moderator started as @%s", bot_username)
     offset = 0
     last_cat_status_scan = 0
     while True:
         try:
+            if not commands_registered and time.monotonic() >= next_command_retry_at:
+                commands_registered = _register_bot_commands()
+                next_command_retry_at = time.monotonic() + command_retry_delay
+                command_retry_delay = min(command_retry_delay * 2, 3600)
             process_due_auto_deletes(db)
             if int(time.time()) - last_cat_status_scan >= 60:
                 last_cat_status_scan = int(time.time())
