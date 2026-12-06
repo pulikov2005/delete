@@ -62,11 +62,14 @@
     .note { margin:14px 2px 2px; color:var(--muted); font-size:12px; line-height:1.45; text-align:center; }
     .state { margin: 14px 0 0; padding:14px; border-radius:16px; background:var(--panel); color:var(--muted); text-align:center; line-height:1.5; }
     .service-entry { width:100%; margin-top:14px; padding:14px; border:1px solid var(--accent); border-radius:16px; color:var(--accent-ink); background:var(--accent); font:inherit; font-weight:700; }
+    .profile-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin-top:14px; }
+    .profile-actions .service-entry { margin-top:0; }
     .service-top { display:flex; align-items:center; gap:9px; margin-bottom:13px; }
     .service-top button,.service-back { border:0; border-radius:12px; padding:9px 12px; color:var(--ink); background:color-mix(in srgb, var(--ink) 7%, transparent); font:inherit; }
     .service-title { margin:10px 0 6px; font-size:22px; }
     .service-copy { margin:0 0 13px; color:var(--muted); line-height:1.45; }
     .service-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+    .service-grid .service-tile:only-child { grid-column:1 / -1; }
     .service-tile { min-height:94px; border:1px solid var(--line); border-radius:16px; padding:14px 10px; color:var(--ink); background:color-mix(in srgb, var(--ink) 5%, transparent); font:inherit; font-weight:700; }
     .service-list { display:grid; gap:9px; margin:12px 0; }
     .service-row { display:flex; align-items:center; gap:10px; padding:11px; border:1px solid var(--line); border-radius:15px; background:color-mix(in srgb, var(--ink) 4%, transparent); }
@@ -112,7 +115,10 @@
         <div class="stat"><b id="cat-stones"></b><span>камушки</span></div>
       </div>
       <p class="note" id="cat-note"></p>
-      <button id="open-services" class="service-entry" type="button">🖥 Котоуслуги</button>
+      <div class="profile-actions">
+        <button id="open-friends" class="service-entry" type="button">👥 Друзья</button>
+        <button id="open-services" class="service-entry" type="button">🖥 Котоуслуги</button>
+      </div>
     </section>
     <section id="services-view" class="card hidden"><div id="services-content"></div></section>
   </main>
@@ -120,6 +126,8 @@
     const tg = window.Telegram && window.Telegram.WebApp;
     let currentCatData = null;
     let socialData = null;
+    let friendsBackAction = "services-home";
+    let friendsBackText = "← Котоуслуги";
     if (tg) {
       tg.ready();
       tg.expand();
@@ -298,14 +306,15 @@
     }
 
     function renderServicesHome() {
+      friendsBackAction = "services-home";
+      friendsBackText = "← Котоуслуги";
       const pending = (socialData?.friend_requests_in?.length || 0) + (socialData?.marriage_requests_in?.length || 0);
       servicesContent.innerHTML = `
         <div class="service-top"><button data-action="back-cat">← К котику</button></div>
         <h2 class="service-title">🖥 Котоуслуги</h2>
-        <p class="service-copy">Друзья, профили котиков и семейные дела.</p>
+        <p class="service-copy">Брак и семейные дела.</p>
         ${pending ? `<div class="service-status">💌 У тебя новых приглашений: ${pending}</div>` : ""}
         <div class="service-grid">
-          <button class="service-tile" data-action="friends">👥<br>Друзья<br><small>${socialData.friends.length}</small></button>
           <button class="service-tile" data-action="family">💍<br>Моя семья</button>
         </div>`;
     }
@@ -326,7 +335,7 @@
         `<div class="service-actions"><button class="secondary" disabled>Заявка отправлена</button></div>`)).join("");
       const friends = socialData.friends.map(card => serviceRow(card,
         `<div class="service-actions"><button data-action="friend-profile" data-user="${card.user_id}">Профиль котика</button></div>`)).join("");
-      servicesContent.innerHTML = `${serviceHeader("Друзья")}
+      servicesContent.innerHTML = `${serviceHeader("Друзья", friendsBackAction, friendsBackText)}
         <button class="service-primary" data-action="directory">＋ Добавить друга</button>
         ${incoming ? `<h3>Входящие заявки</h3><div class="service-list">${incoming}</div>` : ""}
         ${outgoing ? `<h3>Отправленные заявки</h3><div class="service-list">${outgoing}</div><p class="service-copy">Если друг не запускал личный чат с ботом, заявка появится у него в Котоуслугах при следующем открытии.</p>` : ""}
@@ -407,7 +416,20 @@
       socialData = await apiPost("social/state");
     }
 
+    function openFriends() {
+      friendsBackAction = "back-cat";
+      friendsBackText = "← К котику";
+      document.getElementById("profile").classList.add("hidden");
+      servicesView.classList.remove("hidden");
+      servicesContent.innerHTML = `<section class="state">Загружаю список друзей…</section>`;
+      apiPost("social/state").then(data => {
+        socialData = data;
+        renderFriendsPage();
+      }).catch(error => showServiceError(error, "back-cat"));
+    }
+
     document.getElementById("open-services").addEventListener("click", openServices);
+    document.getElementById("open-friends").addEventListener("click", openFriends);
     document.getElementById("services-content").addEventListener("input", event => {
       if (event.target.id !== "friend-search") return;
       const query = event.target.value.toLocaleLowerCase("ru").trim();
