@@ -64,6 +64,31 @@
     .service-entry { width:100%; margin-top:14px; padding:14px; border:1px solid var(--accent); border-radius:16px; color:var(--accent-ink); background:var(--accent); font:inherit; font-weight:700; }
     .profile-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin-top:14px; }
     .profile-actions .service-entry { margin-top:0; }
+    #open-piano { grid-column:1 / -1; }
+    .piano-head { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+    .piano-head button { border:0; border-radius:12px; padding:9px 12px; color:var(--ink); background:color-mix(in srgb, var(--ink) 8%, transparent); font:inherit; }
+    .piano-title { margin:0; font-size:21px; }
+    .piano-stage { position:relative; height:clamp(260px, 78vw, 340px); overflow:hidden; border-radius:20px; background:linear-gradient(180deg,#c8d6dd 0%,#e9d8c8 56%,#9fb5bb 57%,#60777c 100%); }
+    .piano-stage::before { content:""; position:absolute; left:0; right:0; top:54%; height:1px; background:#fff8; box-shadow:0 4px 20px #ffffff90; }
+    .piano-window { position:absolute; inset:0 0 45% 0; opacity:.42; background:linear-gradient(90deg,transparent 0 13%,#fff8 13.5% 14%,transparent 14.5% 48%,#fff8 48.5% 49%,transparent 49.5% 84%,#fff8 84.5% 85%,transparent 85.5%); }
+    .piano-room { position:absolute; inset:0; }
+    .piano-composition { position:absolute; inset:0; transform-origin:center; transition:transform .35s ease; }
+    .piano-room[data-angle="left"] .piano-composition { transform:scaleX(-1); }
+    .piano-room[data-angle="close"] .piano-composition { transform:scale(1.16) translateY(4%); }
+    .piano-cat { position:absolute; z-index:1; left:-3%; bottom:-3%; width:64%; }
+    .piano-cat > svg { width:100%; max-width:none; }
+    .piano-grand { position:absolute; z-index:2; right:-5%; bottom:2%; width:82%; height:auto; filter:drop-shadow(0 10px 7px #17202b55); }
+    .piano-notes { position:absolute; z-index:3; left:37%; top:13%; color:#f5dc8a; font-size:26px; letter-spacing:12px; text-shadow:0 2px 6px #735c3580; animation:float-notes 2.5s ease-in-out infinite; }
+    @keyframes float-notes { 0%,100% { transform:translateY(4px); opacity:.65; } 50% { transform:translateY(-5px); opacity:1; } }
+    .music-dock { display:flex; align-items:center; gap:6px; margin-top:12px; padding:7px; border:1px solid #ffffff20; border-radius:999px; color:#f5f7fb; background:#1b222c; box-shadow:0 7px 20px #0002; }
+    .music-dock button { flex:0 0 auto; width:38px; height:38px; border:0; border-radius:50%; color:#f5f7fb; background:#303946; font:inherit; font-size:18px; }
+    .music-dock button:active { transform:scale(.94); }
+    .music-track { min-width:0; flex:1; padding:0 6px; overflow:hidden; }
+    .music-track small,.music-track strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .music-track small { color:#aeb8c5; font-size:10px; }
+    .music-track strong { font-size:12px; }
+    #piano-play { color:#fff; background:#e9795e; }
+    .piano-status { min-height:34px; margin:9px 4px 0; color:var(--muted); font-size:12px; text-align:center; }
     .service-top { display:flex; align-items:center; gap:9px; margin-bottom:13px; }
     .service-top button,.service-back { border:0; border-radius:12px; padding:9px 12px; color:var(--ink); background:color-mix(in srgb, var(--ink) 7%, transparent); font:inherit; }
     .service-title { margin:10px 0 6px; font-size:22px; }
@@ -118,9 +143,45 @@
       <div class="profile-actions">
         <button id="open-friends" class="service-entry" type="button">👥 Друзья</button>
         <button id="open-services" class="service-entry" type="button">🖥 Котоуслуги</button>
+        <button id="open-piano" class="service-entry" type="button">🎹 Пианино</button>
       </div>
     </section>
     <section id="services-view" class="card hidden"><div id="services-content"></div></section>
+    <section id="piano-view" class="card hidden">
+      <div class="piano-head"><button id="piano-close-top" type="button">← К котику</button><h2 class="piano-title">Пианино</h2></div>
+      <div class="piano-stage">
+        <div class="piano-window"></div>
+        <div class="piano-room" id="piano-room" data-angle="front">
+          <div class="piano-composition">
+            <div class="piano-cat" id="piano-cat"></div>
+            <svg class="piano-grand" viewBox="0 0 520 340" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Чёрное рояльное пианино">
+              <ellipse cx="348" cy="306" rx="154" ry="15" fill="#17202b35"/>
+              <path d="M248 219l7 82h11l8-76M428 215l7 83h11l6-91" fill="#171b22" stroke="#080b10" stroke-width="4"/>
+              <path d="M174 151c43-31 184-47 265-14 40 16 54 45 34 70-32 40-197 69-292 31-39-15-46-62-7-87z" fill="#10141b" stroke="#06090e" stroke-width="5"/>
+              <path d="M200 157c58-28 167-39 227-15l-29 32c-68-11-142 1-190 24-19-9-24-27-8-41z" fill="#b88d45"/>
+              <path d="M186 146 248 62c75-22 174-13 238 26l-35 67c-76-19-176-4-231 25z" fill="#171c25" stroke="#080b10" stroke-width="5"/>
+              <path d="m202 144 54-66c72-17 153-9 204 18l-26 47c-72-14-168-1-219 20z" fill="#d5b568" opacity=".8"/>
+              <path d="m213 142 57-55m-30 65 67-70m-38 66 72-68m-40 67 72-63m-39 64 66-54" stroke="#f1d78d" stroke-width="2" opacity=".75"/>
+              <path d="m249 152 14-87" stroke="#8a6c38" stroke-width="5"/>
+              <rect x="170" y="166" width="274" height="58" rx="4" fill="#f2eadc" stroke="#080b10" stroke-width="4"/>
+              <path d="M190 168v54m20-54v54m20-54v54m20-54v54m20-54v54m20-54v54m20-54v54m20-54v54m20-54v54m20-54v54m20-54v54m20-54v54m20-54v54" stroke="#272a30" stroke-width="2"/>
+              <path d="M202 168v32h11v-32m20 0v32h11v-32m40 0v32h11v-32m20 0v32h11v-32m40 0v32h11v-32m20 0v32h11v-32m40 0v32h8v-32" fill="#171a20"/>
+              <path d="M170 224c83 25 192 22 274-8v22c-83 32-192 33-274 5z" fill="#080b10"/>
+            </svg>
+            <div class="piano-notes" aria-hidden="true">♫ ♪</div>
+          </div>
+        </div>
+      </div>
+      <div class="music-dock" aria-label="Управление музыкой">
+        <button id="piano-angle" type="button" title="Сменить ракурс" aria-label="Сменить ракурс">◧</button>
+        <div class="music-track"><small>СЕЙЧАС В ПЛЕЙЛИСТЕ</small><strong id="piano-track-name">River Flows in You</strong></div>
+        <button id="piano-play" type="button" title="Играть или пауза" aria-label="Играть">▶</button>
+        <button id="piano-next" type="button" title="Следующий трек" aria-label="Следующий трек">⏭</button>
+        <button id="piano-close" type="button" title="Закрыть пианино" aria-label="Закрыть">×</button>
+      </div>
+      <audio id="piano-audio" preload="none"></audio>
+      <p class="piano-status" id="piano-status">Нажми ▶, чтобы включить музыку.</p>
+    </section>
   </main>
   <script>
     const tg = window.Telegram && window.Telegram.WebApp;
@@ -270,6 +331,15 @@
     }
     const servicesView = document.getElementById("services-view");
     const servicesContent = document.getElementById("services-content");
+    const pianoView = document.getElementById("piano-view");
+    const pianoAudio = document.getElementById("piano-audio");
+    const pianoTracks = [
+      {title:"River Flows in You", src:"/audio/river-flows-in-you.mp3"},
+      {title:"We Wish You a Merry Christmas", src:"/audio/we-wish-you-a-merry-christmas.aac"}
+    ];
+    let pianoTrackIndex = 0;
+    let pianoAngleIndex = 0;
+    const pianoAngles = ["front", "left", "close"];
 
     async function apiPost(path, payload = {}) {
       const response = await fetch(`/api/miniapp/${path}`, {
@@ -427,6 +497,90 @@
         renderFriendsPage();
       }).catch(error => showServiceError(error, "back-cat"));
     }
+
+    function openPiano() {
+      document.getElementById("profile").classList.add("hidden");
+      servicesView.classList.add("hidden");
+      pianoView.classList.remove("hidden");
+      document.getElementById("piano-cat").innerHTML = renderCat(currentCatData).svg;
+      document.getElementById("piano-room").dataset.angle = pianoAngles[pianoAngleIndex];
+      document.getElementById("piano-track-name").textContent = pianoTracks[pianoTrackIndex].title;
+      document.getElementById("piano-status").textContent = `Нажми ▶, чтобы послушать «${pianoTracks[pianoTrackIndex].title}».`;
+    }
+
+    function closePiano() {
+      pianoAudio.pause();
+      document.getElementById("piano-play").textContent = "▶";
+      document.getElementById("piano-play").setAttribute("aria-label", "Играть");
+      pianoView.classList.add("hidden");
+      document.getElementById("profile").classList.remove("hidden");
+    }
+
+    document.getElementById("open-piano").addEventListener("click", openPiano);
+    document.getElementById("piano-close").addEventListener("click", closePiano);
+    document.getElementById("piano-close-top").addEventListener("click", closePiano);
+    document.getElementById("piano-angle").addEventListener("click", event => {
+      pianoAngleIndex = (pianoAngleIndex + 1) % pianoAngles.length;
+      document.getElementById("piano-room").dataset.angle = pianoAngles[pianoAngleIndex];
+      const labels = ["спереди", "слева", "крупный план"];
+      document.getElementById("piano-status").textContent = `Ракурс: ${labels[pianoAngleIndex]}.`;
+    });
+    document.getElementById("piano-play").addEventListener("click", async () => {
+      const track = pianoTracks[pianoTrackIndex];
+      if (!track || !track.src) {
+        document.getElementById("piano-status").textContent = "У этого трека пока нет аудиофайла.";
+        return;
+      }
+      if (pianoAudio.paused) {
+        try {
+          if (pianoAudio.getAttribute("src") !== track.src) {
+            pianoAudio.src = track.src;
+            pianoAudio.load();
+          }
+          await pianoAudio.play();
+          document.getElementById("piano-play").textContent = "⏸";
+          document.getElementById("piano-play").setAttribute("aria-label", "Пауза");
+          document.getElementById("piano-status").textContent = "Котик играет для тебя.";
+        } catch (_) {
+          document.getElementById("piano-status").textContent = "Не удалось запустить аудио. Проверь файл трека.";
+        }
+      } else {
+        pianoAudio.pause();
+        document.getElementById("piano-play").textContent = "▶";
+        document.getElementById("piano-play").setAttribute("aria-label", "Играть");
+        document.getElementById("piano-status").textContent = "Музыка на паузе.";
+      }
+    });
+    document.getElementById("piano-next").addEventListener("click", async () => {
+      const resumePlayback = !pianoAudio.paused;
+      pianoAudio.pause();
+      pianoTrackIndex = (pianoTrackIndex + 1) % pianoTracks.length;
+      const track = pianoTracks[pianoTrackIndex];
+      document.getElementById("piano-track-name").textContent = track.title;
+      pianoAudio.src = track.src;
+      pianoAudio.load();
+      if (resumePlayback) {
+        try {
+          await pianoAudio.play();
+          document.getElementById("piano-play").textContent = "⏸";
+          document.getElementById("piano-play").setAttribute("aria-label", "Пауза");
+          document.getElementById("piano-status").textContent = "Котик играет для тебя.";
+        } catch (_) {
+          document.getElementById("piano-play").textContent = "▶";
+          document.getElementById("piano-play").setAttribute("aria-label", "Играть");
+          document.getElementById("piano-status").textContent = "Не удалось запустить аудио. Проверь файл трека.";
+        }
+      } else {
+        document.getElementById("piano-play").textContent = "▶";
+        document.getElementById("piano-play").setAttribute("aria-label", "Играть");
+        document.getElementById("piano-status").textContent = `Выбран трек «${track.title}». Нажми ▶, чтобы послушать.`;
+      }
+    });
+    pianoAudio.addEventListener("ended", () => {
+      document.getElementById("piano-play").textContent = "▶";
+      document.getElementById("piano-play").setAttribute("aria-label", "Играть");
+      document.getElementById("piano-status").textContent = "Песня закончилась.";
+    });
 
     document.getElementById("open-services").addEventListener("click", openServices);
     document.getElementById("open-friends").addEventListener("click", openFriends);

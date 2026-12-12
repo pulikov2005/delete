@@ -46,6 +46,30 @@ def miniapp_page() -> FileResponse:
     )
 
 
+@app.get("/audio/river-flows-in-you.mp3")
+def piano_audio_track() -> FileResponse:
+    audio_path = APP_DIR / "assets" / "river-flows-in-you.mp3"
+    if not audio_path.is_file():
+        raise HTTPException(status_code=404, detail="Аудиофайл не найден.")
+    return FileResponse(
+        audio_path,
+        media_type="audio/mpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+@app.get("/audio/we-wish-you-a-merry-christmas.aac")
+def piano_christmas_track() -> FileResponse:
+    audio_path = APP_DIR / "assets" / "we-wish-you-a-merry-christmas.aac"
+    if not audio_path.is_file():
+        raise HTTPException(status_code=404, detail="Аудиофайл не найден.")
+    return FileResponse(
+        audio_path,
+        media_type="audio/aac",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
 def _validated_miniapp_data(init_data: str) -> tuple[int, int]:
     if not TOKEN or not init_data or len(init_data) > 4096:
         raise HTTPException(status_code=401, detail="Не удалось проверить Telegram.")
