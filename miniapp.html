@@ -64,7 +64,7 @@
     .service-entry { width:100%; margin-top:14px; padding:14px; border:1px solid var(--accent); border-radius:16px; color:var(--accent-ink); background:var(--accent); font:inherit; font-weight:700; }
     .profile-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin-top:14px; }
     .profile-actions .service-entry { margin-top:0; }
-    #open-piano { grid-column:1 / -1; }
+    #open-piano { grid-column:auto; }
     .piano-head { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
     .piano-head button { border:0; border-radius:12px; padding:9px 12px; color:var(--ink); background:color-mix(in srgb, var(--ink) 8%, transparent); font:inherit; }
     .piano-title { margin:0; font-size:21px; }
@@ -77,13 +77,31 @@
     .piano-room[data-angle="close"] .piano-composition { transform:scale(1.16) translateY(4%); }
     .piano-cat { position:absolute; z-index:1; left:-3%; bottom:-3%; width:64%; transform-origin:center bottom; }
     .piano-cat > svg { width:100%; max-width:none; }
+    .piano-cat .piano-paw { transform-box:fill-box; transform-origin:center top; }
+    .piano-room.is-playing .piano-cat .piano-paw-left { animation:piano-paw-tap .36s ease-in-out infinite alternate; }
+    .piano-room.is-playing .piano-cat .piano-paw-right { animation:piano-paw-tap .36s ease-in-out infinite alternate-reverse; }
+    .piano-playing-paws { opacity:0; transition:opacity .15s ease; }
+    .piano-room.is-playing .piano-playing-paws { opacity:1; }
+    .piano-room.is-playing .piano-hand-left { animation:piano-key-tap .36s ease-in-out infinite alternate; transform-box:fill-box; transform-origin:center bottom; }
+    .piano-room.is-playing .piano-hand-right { animation:piano-key-tap .36s ease-in-out infinite alternate-reverse; transform-box:fill-box; transform-origin:center bottom; }
     .piano-grand { position:absolute; z-index:2; right:-5%; bottom:2%; width:82%; height:auto; filter:drop-shadow(0 10px 7px #17202b55); }
     .piano-notes { position:absolute; z-index:3; left:37%; top:13%; color:#f5dc8a; font-size:26px; letter-spacing:12px; text-shadow:0 2px 6px #735c3580; opacity:0; }
     .piano-room.is-playing .piano-cat { animation:piano-cat-play .42s ease-in-out infinite alternate; }
     .piano-room.is-playing .piano-notes { opacity:1; animation:float-notes 2.5s ease-in-out infinite; }
     @keyframes piano-cat-play { from { transform:translateY(0); } to { transform:translateY(-4px); } }
+    @keyframes piano-paw-tap { from { transform:translateY(0) rotate(0); } to { transform:translateY(-5px) rotate(4deg); } }
+    @keyframes piano-key-tap { from { transform:translateY(-3px); } to { transform:translateY(3px); } }
     @keyframes float-notes { 0%,100% { transform:translateY(4px); opacity:.65; } 50% { transform:translateY(-5px); opacity:1; } }
-    @media (prefers-reduced-motion: reduce) { .piano-room.is-playing .piano-cat,.piano-room.is-playing .piano-notes { animation:none; } .piano-room.is-playing .piano-notes { opacity:1; } }
+    @media (prefers-reduced-motion: reduce) {
+      .piano-room.is-playing .piano-cat,.piano-room.is-playing .piano-notes,.piano-room.is-playing .piano-cat .piano-paw,.piano-room.is-playing .piano-hand-left,.piano-room.is-playing .piano-hand-right { animation:none; }
+      .piano-room.is-playing .piano-notes { opacity:1; }
+      .piano-key { transition:none; }
+    }
+    .piano-key { transition:transform .08s ease,filter .08s ease; transform-box:fill-box; transform-origin:center top; }
+    .piano-white-key { fill:#f2eadc; stroke:#272a30; stroke-width:1.2; }
+    .piano-black-key { fill:#171a20; stroke:#080b10; stroke-width:1; }
+    .piano-white-key.is-pressed { fill:#d7e5ee; transform:translateY(3px); }
+    .piano-black-key.is-pressed { fill:#c89a54; transform:translateY(2px); }
     .music-dock { display:flex; align-items:center; gap:6px; margin-top:12px; padding:7px; border:1px solid #ffffff20; border-radius:999px; color:#f5f7fb; background:#1b222c; box-shadow:0 7px 20px #0002; }
     .music-dock button { flex:0 0 auto; width:38px; height:38px; border:0; border-radius:50%; color:#f5f7fb; background:#303946; font:inherit; font-size:18px; }
     .music-dock button:active { transform:scale(.94); }
@@ -145,6 +163,7 @@
       </div>
       <p class="note" id="cat-note"></p>
       <div class="profile-actions">
+        <button id="open-family" class="service-entry" type="button">💍 Моя семья</button>
         <button id="open-friends" class="service-entry" type="button">👥 Друзья</button>
         <button id="open-services" class="service-entry" type="button">🖥 Котоуслуги</button>
         <button id="open-piano" class="service-entry" type="button">🎹 Пианино</button>
@@ -167,12 +186,29 @@
               <path d="m202 144 54-66c72-17 153-9 204 18l-26 47c-72-14-168-1-219 20z" fill="#d5b568" opacity=".8"/>
               <path d="m213 142 57-55m-30 65 67-70m-38 66 72-68m-40 67 72-63m-39 64 66-54" stroke="#f1d78d" stroke-width="2" opacity=".75"/>
               <path d="m249 152 14-87" stroke="#8a6c38" stroke-width="5"/>
-              <rect x="170" y="166" width="274" height="58" rx="4" fill="#f2eadc" stroke="#080b10" stroke-width="4"/>
-              <path d="M190 168v54m20-54v54m20-54v54m20-54v54m20-54v54m20-54v54m20-54v54m20-54v54m20-54v54m20-54v54m20-54v54m20-54v54m20-54v54" stroke="#272a30" stroke-width="2"/>
-              <path d="M202 168v32h11v-32m20 0v32h11v-32m40 0v32h11v-32m20 0v32h11v-32m40 0v32h11v-32m20 0v32h11v-32m40 0v32h8v-32" fill="#171a20"/>
+              <rect x="170" y="166" width="274" height="58" rx="4" fill="#080b10" stroke="#080b10" stroke-width="4"/>
+              <g aria-label="Белые клавиши">
+                <rect class="piano-key piano-white-key" x="170" y="166" width="20" height="58"/><rect class="piano-key piano-white-key" x="190" y="166" width="20" height="58"/>
+                <rect class="piano-key piano-white-key" x="210" y="166" width="20" height="58"/><rect class="piano-key piano-white-key" x="230" y="166" width="20" height="58"/>
+                <rect class="piano-key piano-white-key" x="250" y="166" width="20" height="58"/><rect class="piano-key piano-white-key" x="270" y="166" width="20" height="58"/>
+                <rect class="piano-key piano-white-key" x="290" y="166" width="20" height="58"/><rect class="piano-key piano-white-key" x="310" y="166" width="20" height="58"/>
+                <rect class="piano-key piano-white-key" x="330" y="166" width="20" height="58"/><rect class="piano-key piano-white-key" x="350" y="166" width="20" height="58"/>
+                <rect class="piano-key piano-white-key" x="370" y="166" width="20" height="58"/><rect class="piano-key piano-white-key" x="390" y="166" width="20" height="58"/>
+                <rect class="piano-key piano-white-key" x="410" y="166" width="20" height="58"/><rect class="piano-key piano-white-key" x="430" y="166" width="14" height="58"/>
+              </g>
+              <g aria-label="Чёрные клавиши">
+                <rect class="piano-key piano-black-key" x="202" y="168" width="11" height="32"/><rect class="piano-key piano-black-key" x="242" y="168" width="11" height="32"/>
+                <rect class="piano-key piano-black-key" x="282" y="168" width="11" height="32"/><rect class="piano-key piano-black-key" x="322" y="168" width="11" height="32"/>
+                <rect class="piano-key piano-black-key" x="362" y="168" width="11" height="32"/><rect class="piano-key piano-black-key" x="402" y="168" width="11" height="32"/>
+                <rect class="piano-key piano-black-key" x="436" y="168" width="8" height="32"/>
+              </g>
               <path d="M170 224c83 25 192 22 274-8v22c-83 32-192 33-274 5z" fill="#080b10"/>
+              <g class="piano-playing-paws" aria-hidden="true">
+                <g class="piano-hand piano-hand-left"><path d="M126 145 Q158 151 188 171" fill="none" stroke="#59333b" stroke-width="18" stroke-linecap="round"/><path d="M126 145 Q158 151 188 171" fill="none" stroke="#f3e5d7" stroke-width="12" stroke-linecap="round"/><ellipse cx="190" cy="172" rx="11" ry="7" fill="#f3e5d7" stroke="#59333b" stroke-width="3"/></g>
+                <g class="piano-hand piano-hand-right"><path d="M135 155 Q177 160 224 177" fill="none" stroke="#59333b" stroke-width="18" stroke-linecap="round"/><path d="M135 155 Q177 160 224 177" fill="none" stroke="#f3e5d7" stroke-width="12" stroke-linecap="round"/><ellipse cx="226" cy="178" rx="11" ry="7" fill="#f3e5d7" stroke="#59333b" stroke-width="3"/></g>
+              </g>
             </svg>
-            <div class="piano-notes" aria-hidden="true">♫ ♪</div>
+            <div class="piano-notes" id="piano-notes" aria-hidden="true">♫ ♪</div>
           </div>
         </div>
       </div>
@@ -288,8 +324,8 @@
           <path d="${tail}" fill="none" stroke="#51212a" stroke-width="${hugeTail ? 34 : 23}" stroke-linecap="round"/>
           <path d="${tail}" fill="none" stroke="${shade}" stroke-width="${hugeTail ? 28 : 18}" stroke-linecap="round"/>
           <path d="${tail}" fill="none" stroke="${coat}" stroke-width="${hugeTail ? 20 : 13}" stroke-linecap="round"/>
-          <rect x="111" y="220" width="28" height="48" rx="14" fill="${shade}"/><rect x="114" y="221" width="21" height="44" rx="11" fill="${coat}"/>
-          <rect x="178" y="220" width="28" height="48" rx="14" fill="${shade}"/><rect x="181" y="221" width="21" height="44" rx="11" fill="${coat}"/>
+          <g class="piano-paw piano-paw-left"><rect x="111" y="220" width="28" height="48" rx="14" fill="${shade}"/><rect x="114" y="221" width="21" height="44" rx="11" fill="${coat}"/></g>
+          <g class="piano-paw piano-paw-right"><rect x="178" y="220" width="28" height="48" rx="14" fill="${shade}"/><rect x="181" y="221" width="21" height="44" rx="11" fill="${coat}"/></g>
           <ellipse cx="158" cy="202" rx="67" ry="49" fill="#51212a"/><ellipse cx="158" cy="199" rx="63" ry="47" fill="${coat}"/>
           <g clip-path="url(#bodyClip)">${bodyMarks}<ellipse cx="160" cy="216" rx="28" ry="26" fill="#fff0dc" opacity=".9"/></g>
           <g transform="translate(160 145) scale(${headScale}) translate(-160 -145)">
@@ -339,15 +375,41 @@
     const pianoAudio = document.getElementById("piano-audio");
     const pianoRoom = document.getElementById("piano-room");
     const pianoTracks = [
-      {title:"River Flows in You", src:"/audio/river-flows-in-you.mp3"},
-      {title:"We Wish You a Merry Christmas", src:"/audio/we-wish-you-a-merry-christmas.aac"}
+      {title:"River Flows in You", src:"/audio/river-flows-in-you.mp3", pattern:[0, 4, 7, 9, 7, 4, 2, 4]},
+      {title:"We Wish You a Merry Christmas", src:"/audio/we-wish-you-a-merry-christmas.aac", pattern:[0, 0, 2, 0, 5, 5, 4, 2, 0]}
     ];
     let pianoTrackIndex = 0;
     let pianoAngleIndex = 0;
+    let pianoBeatIndex = 0;
+    let pianoBeatTimer = null;
     const pianoAngles = ["front", "left", "close"];
+    const pianoWhiteKeys = Array.from(pianoRoom.querySelectorAll(".piano-white-key"));
+    const pianoBlackKeys = Array.from(pianoRoom.querySelectorAll(".piano-black-key"));
+    const pianoKeyNotes = ["♪", "♫", "♬", "♪"];
+
+    function tapPianoKeys() {
+      const whiteIndex = pianoTracks[pianoTrackIndex].pattern[pianoBeatIndex % pianoTracks[pianoTrackIndex].pattern.length];
+      const pressedKeys = [pianoWhiteKeys[whiteIndex % pianoWhiteKeys.length]];
+      if (pianoBeatIndex % 4 === 0) pressedKeys.push(pianoWhiteKeys[(whiteIndex + 4) % pianoWhiteKeys.length]);
+      if (pianoBeatIndex % 3 === 1 && pianoBlackKeys.length) {
+        pressedKeys.push(pianoBlackKeys[Math.floor(pianoBeatIndex / 3) % pianoBlackKeys.length]);
+      }
+      pianoRoom.querySelectorAll(".piano-key.is-pressed").forEach(key => key.classList.remove("is-pressed"));
+      pressedKeys.forEach(key => key.classList.add("is-pressed"));
+      document.getElementById("piano-notes").textContent = pianoKeyNotes[pianoBeatIndex % pianoKeyNotes.length];
+      pianoBeatIndex += 1;
+    }
 
     function setPianoPlaying(isPlaying) {
       pianoRoom.classList.toggle("is-playing", isPlaying);
+      if (isPlaying && pianoBeatTimer === null) {
+        tapPianoKeys();
+        pianoBeatTimer = window.setInterval(tapPianoKeys, 360);
+      } else if (!isPlaying) {
+        if (pianoBeatTimer !== null) window.clearInterval(pianoBeatTimer);
+        pianoBeatTimer = null;
+        pianoRoom.querySelectorAll(".piano-key.is-pressed").forEach(key => key.classList.remove("is-pressed"));
+      }
     }
 
     function pianoPlaybackError(error = null) {
@@ -392,18 +454,42 @@
       }).catch(error => showServiceError(error, "back-cat"));
     }
 
+    function openFamily() {
+      document.getElementById("profile").classList.add("hidden");
+      servicesView.classList.remove("hidden");
+      servicesContent.innerHTML = `<section class="state">Загружаю семью…</section>`;
+      apiPost("social/state").then(data => {
+        socialData = data;
+        renderFamilyPage();
+      }).catch(error => showServiceError(error, "back-cat"));
+    }
+
     function renderServicesHome() {
       friendsBackAction = "services-home";
       friendsBackText = "← Котоуслуги";
-      const pending = (socialData?.friend_requests_in?.length || 0) + (socialData?.marriage_requests_in?.length || 0);
       servicesContent.innerHTML = `
         <div class="service-top"><button data-action="back-cat">← К котику</button></div>
         <h2 class="service-title">🖥 Котоуслуги</h2>
-        <p class="service-copy">Брак и семейные дела.</p>
-        ${pending ? `<div class="service-status">💌 У тебя новых приглашений: ${pending}</div>` : ""}
+        <p class="service-copy">Подай заявление и создай семью.</p>
         <div class="service-grid">
-          <button class="service-tile" data-action="family">💍<br>Моя семья</button>
+          <button class="service-tile" data-action="marriage-create">💍<br>Подать заявление в ЗАГС · 10 🪨</button>
         </div>`;
+    }
+
+    function renderMarriageCreate() {
+      const eligibleFriends = (socialData?.friends || []).filter(card => !card.has_family);
+      const friends = eligibleFriends.map(card => serviceRow(card,
+        `<div class="service-actions"><button data-action="family-propose" data-user="${card.user_id}" ${socialData.stones < 10 ? "disabled" : ""}>Подать заявление · 10 🪨</button></div>`)).join("");
+      let body = "";
+      if (socialData?.family) {
+        body = `<p class="service-status">Ты уже создал семью. Открой раздел «Моя семья» на главном экране.</p>`;
+      } else if (socialData.friends.length) {
+        body = `<p class="service-copy">Баланс: ${socialData.stones} 🪨. Выбери друга, которому отправить приглашение.</p>
+          <div class="service-list">${friends || `<p class="service-status">Среди друзей пока нет свободных для брака котиков.</p>`}</div>`;
+      } else {
+        body = `<p class="service-status">Сначала нужно добавить друга.</p><button class="service-primary" data-action="friends">Открыть друзей</button>`;
+      }
+      servicesContent.innerHTML = `${serviceHeader("Подать заявление в ЗАГС", "services-home", "← Котоуслуги")}${body}`;
     }
 
     function serviceRow(card, actions = "") {
@@ -454,7 +540,7 @@
 
     function renderFriendProfile(card) {
       const art = renderCat(card);
-      servicesContent.innerHTML = `${serviceHeader("Профиль котика", "friends", "← Друзья")}
+      servicesContent.innerHTML = `${serviceHeader("Профиль котика", friendsBackAction, friendsBackText)}
         <div class="friend-cat-art">${renderCatScene(card, art)}</div>
         <h3 class="name">${escapeHtml(card.cat_name)}</h3>
         <p class="service-copy" style="text-align:center">Владелец: ${escapeHtml(card.owner_label)}</p>`;
@@ -469,6 +555,8 @@
     }
 
     function renderFamilyPage() {
+      friendsBackAction = "family";
+      friendsBackText = "← Моя семья";
       const incoming = socialData.marriage_requests_in.map(card => serviceRow(card,
         `<div class="service-actions"><button data-action="marriage-accept" data-user="${card.applicant_id}">Принять</button>` +
         `<button class="secondary" data-action="marriage-decline" data-user="${card.applicant_id}">Отклонить</button></div>`)).join("");
@@ -487,16 +575,13 @@
             <button class="couple-cat" data-action="friend-profile" data-user="${partner.user_id}">${renderCatScene(partner, partnerArt)}<strong>${escapeHtml(partner.cat_name)}</strong><small>${escapeHtml(partner.owner_label)} · профиль</small></button>
           </div>`;
       } else {
-        const eligibleFriends = socialData.friends.filter(card => !card.has_family);
-        const friends = eligibleFriends.map(card => serviceRow(card,
-          `<div class="service-actions"><button data-action="family-propose" data-user="${card.user_id}" ${socialData.stones < 10 ? "disabled" : ""}>Подать заявление · 10 🪨</button></div>`)).join("");
-        body = `<p class="service-status">У тебя пока нет семьи. Подать заявление можно только другу, с которым вы уже приняли заявки в друзья.</p>
-          <p class="service-copy">Твой баланс: ${socialData.stones} 🪨</p>
-          ${socialData.friends.length ? `<h3>Выбери друга</h3><div class="service-list">${friends || `<p class="service-status">Среди друзей пока нет свободных для брака котиков.</p>`}</div>` : `<button class="service-primary" data-action="friends">Сначала добавить друга</button>`}`;
+        body = `<p class="service-status">У тебя пока нет семьи.</p>
+          <p class="service-copy">Создать её можно в Котоуслугах за 10 🪨. Второй участник должен принять приглашение.</p>
+          <button class="service-primary" data-action="open-services">💍 Подать заявление в ЗАГС</button>`;
       }
-      servicesContent.innerHTML = `${serviceHeader("Моя семья")}
+      servicesContent.innerHTML = `${serviceHeader("Моя семья", "back-cat", "← К котику")}
         ${incoming ? `<h3>Приглашение в ЗАГС</h3><div class="service-list">${incoming}</div>` : ""}
-        ${outgoing ? `<h3>Мои заявления</h3><div class="service-list">${outgoing}</div><p class="service-copy">Если друг не запускал личный чат с ботом, приглашение появится у него в Котоуслугах при следующем открытии.</p>` : ""}${body}`;
+        ${outgoing ? `<h3>Мои заявления</h3><div class="service-list">${outgoing}</div><p class="service-copy">Если друг не запускал личный чат с ботом, приглашение появится у него в разделе «Моя семья» на главном экране.</p>` : ""}${body}`;
     }
 
     async function refreshSocial() {
@@ -575,7 +660,9 @@
     document.getElementById("piano-next").addEventListener("click", async () => {
       const resumePlayback = !pianoAudio.paused;
       pianoAudio.pause();
+      setPianoPlaying(false);
       pianoTrackIndex = (pianoTrackIndex + 1) % pianoTracks.length;
+      pianoBeatIndex = 0;
       const track = pianoTracks[pianoTrackIndex];
       document.getElementById("piano-track-name").textContent = track.title;
       pianoAudio.src = track.src;
@@ -614,6 +701,7 @@
     });
 
     document.getElementById("open-services").addEventListener("click", openServices);
+    document.getElementById("open-family").addEventListener("click", openFamily);
     document.getElementById("open-friends").addEventListener("click", openFriends);
     document.getElementById("services-content").addEventListener("input", event => {
       if (event.target.id !== "friend-search") return;
@@ -634,9 +722,11 @@
           return;
         }
         if (action === "services-home") { renderServicesHome(); return; }
+        if (action === "open-services") { openServices(); return; }
         if (action === "friends") { renderFriendsPage(); return; }
         if (action === "directory") { renderDirectory(); return; }
         if (action === "family") { renderFamilyPage(); return; }
+        if (action === "marriage-create") { renderMarriageCreate(); return; }
         if (action === "friend-profile") {
           servicesContent.innerHTML = `<section class="state">Загружаю профиль котика…</section>`;
           renderFriendProfile(await apiPost("social/profile", {target_id: targetId}));

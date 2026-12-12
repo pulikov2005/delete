@@ -17,6 +17,8 @@ MAX_MOOD = 9
 FEED_NOTICE_DELETE_SECONDS = 10
 FISH_NOTICE_DELETE_SECONDS = 15
 CAT_SECTION_DELETE_SECONDS = 90
+# Telegram only permits deletion before a message reaches 48 hours, so leave a small safety margin.
+IMPORTANT_NOTICE_DELETE_SECONDS = 47 * 60 * 60 + 50 * 60
 STONE_FISHING_SUCCESS_CHANCE = 0.70
 TASK_CHANCE = 0.35
 RENAME_COST = 10
@@ -538,7 +540,11 @@ def _edit_task_card(
 
 def _send_notices(send: GameSender, chat_id: int, notices: list[str]) -> None:
     for notice in notices:
-        send(chat_id, notice)
+        normalized = notice.casefold()
+        if "забрали в приют" in normalized or "отправили в детдом" in normalized or "отправили в детский дом" in normalized:
+            send(chat_id, notice, auto_delete_after=IMPORTANT_NOTICE_DELETE_SECONDS)
+        else:
+            send(chat_id, notice)
 
 
 def _cat_profile_text(
