@@ -1,284 +1,1249 @@
-"""Telegram Mini App game routes and persistent cat game state."""
+"""Cat care and activity game for Telegram groups."""
 
 from __future__ import annotations
 
-import hashlib
-import hmac
-import json
-import os
+import html
+import random
 import sqlite3
 import time
-from datetime import date, datetime, timezone
-from pathlib import Path
-from urllib.parse import parse_qsl
-
-from fastapi import APIRouter, Header, HTTPException
-from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
-
-import storage
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 
-router = APIRouter()
-GAME_PAGE = Path(__file__).parent / "game_web" / "index.html"
-BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+GameSender = Callable[..., Any]
+MAX_FISH = 12
+MAX_MOOD = 9
+FEED_NOTICE_DELETE_SECONDS = 10
+FISH_NOTICE_DELETE_SECONDS = 15
+CAT_SECTION_DELETE_SECONDS = 90
+# Telegram only permits deletion before a message reaches 48 hours, so leave a small safety margin.
+IMPORTANT_NOTICE_DELETE_SECONDS = 47 * 60 * 60 + 50 * 60
+STONE_FISHING_SUCCESS_CHANCE = 0.70
+TASK_CHANCE = 0.35
+RENAME_COST = 10
+SHELTER_GRACE_SECONDS = 24 * 60 * 60
+SHELTER_RESCUE_COST = 3
+BOT_USERNAME = ""
 
-CATALOG: dict[str, dict] = {
-    "bed_cozy": {"name": "Тёплая лежанка", "slot": "furniture", "price": 25, "icon": "🛏️", "description": "Место для сладкого сна"},
-    "frog_friend": {"name": "Лягушка", "slot": "furniture", "price": 15, "icon": "🐸", "description": "Зелёный сосед у дома"},
-    "berry_bush": {"name": "Ягодный куст", "slot": "furniture", "price": 30, "icon": "🫐", "description": "Украсит дом и сад"},
-    "wizard_hat": {"name": "Шляпа мага", "slot": "head", "price": 20, "icon": "🧙", "description": "Для маленьких чудес"},
-    "straw_hat": {"name": "Соломенная шляпа", "slot": "head", "price": 20, "icon": "👒", "description": "Для солнечных прогулок"},
-    "flower_crown": {"name": "Венок", "slot": "head", "price": 20, "icon": "🌼", "description": "Цветы, собранные на лугу"},
-    "pink_bow": {"name": "Бантик", "slot": "head", "price": 10, "icon": "🎀", "description": "Небольшой яркий акцент"},
-    "dark_glasses": {"name": "Тёмные очки", "slot": "eyes", "price": 5, "icon": "🕶️", "description": "Котик-загадка"},
-    "round_glasses": {"name": "Круглые очки", "slot": "eyes", "price": 5, "icon": "👓", "description": "Умный и любопытный вид"},
-    "blue_collar": {"name": "Голубой ошейник", "slot": "neck", "price": 8, "icon": "🩵", "description": "Мягкий ошейник"},
-    "bell_collar": {"name": "Ошейник с бубенчиком", "slot": "neck", "price": 12, "icon": "🔔", "description": "Тихонько звенит при ходьбе"},
-    "tiny_backpack": {"name": "Рюкзачок", "slot": "back", "price": 20, "icon": "🎒", "description": "Для важных находок"},
-    "leaf_cape": {"name": "Накидка-листик", "slot": "back", "price": 25, "icon": "🍃", "description": "Подарок от осеннего леса"},
+COLORS = ("рыжий", "серый", "чёрный", "белый", "полосатый", "трёхцветный", "кремовый")
+LEGACY_NAMES = {
+    "рыжий": ("Рыжик", "Персик", "Апельсин"),
+    "серый": ("Дымок", "Графит", "Облачко"),
+    "чёрный": ("Уголёк", "Пиксель", "Ночь"),
+    "белый": ("Снежок", "Ирис", "Зефир"),
+    "полосатый": ("Тигрик", "Кекс", "Полосатик"),
+    "трёхцветный": ("Клякса", "Мармелад", "Пятнышко"),
+    "кремовый": ("Бисквит", "Сливка", "Вафля"),
 }
-
-SLOT_NONE = {"head": "Без украшения", "eyes": "Без украшения", "neck": "Без украшения", "back": "Без украшения"}
-
-
-def init_game_storage() -> None:
-    with sqlite3.connect(storage.DB_PATH, timeout=15) as db:
-        db.execute("PRAGMA journal_mode=WAL")
-        db.execute(
-            """CREATE TABLE IF NOT EXISTS game_profiles (
-                user_id INTEGER PRIMARY KEY,
-                display_name TEXT NOT NULL,
-                coins INTEGER NOT NULL DEFAULT 60,
-                items_json TEXT NOT NULL DEFAULT '{}',
-                equipment_json TEXT NOT NULL DEFAULT '{}',
-                placed_json TEXT NOT NULL DEFAULT '[]',
-                barberry_friend INTEGER NOT NULL DEFAULT 0,
-                last_visit_day TEXT,
-                last_seen_at TEXT,
-                location TEXT NOT NULL DEFAULT 'home',
-                pos_x REAL NOT NULL DEFAULT 45,
-                pos_y REAL NOT NULL DEFAULT 70,
-                created_at TEXT NOT NULL
-            )"""
-        )
-        db.execute("CREATE INDEX IF NOT EXISTS idx_game_presence ON game_profiles(location, last_seen_at)")
-
-
-def _connect() -> sqlite3.Connection:
-    db = sqlite3.connect(storage.DB_PATH, timeout=15)
-    db.row_factory = sqlite3.Row
-    return db
-
-
-def _telegram_user(init_data: str) -> dict:
-    if not BOT_TOKEN or not init_data or len(init_data) > 12_000:
-        raise HTTPException(status_code=401, detail="Открой игру из Telegram.")
-    pairs = parse_qsl(init_data, keep_blank_values=True, strict_parsing=True)
-    values = dict(pairs)
-    if len(values) != len(pairs):
-        raise HTTPException(status_code=401, detail="Не удалось проверить вход в игру.")
-    received_hash = values.pop("hash", "")
-    if not received_hash:
-        raise HTTPException(status_code=401, detail="Не удалось проверить вход в игру.")
-    check_string = "\n".join(f"{key}={value}" for key, value in sorted(values.items()))
-    secret_key = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
-    expected_hash = hmac.new(secret_key, check_string.encode(), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(expected_hash, received_hash):
-        raise HTTPException(status_code=401, detail="Не удалось проверить вход в игру.")
-    try:
-        auth_date = int(values.get("auth_date", "0"))
-        user = json.loads(values.get("user", "{}"))
-        user_id = int(user["id"])
-    except (ValueError, TypeError, KeyError, json.JSONDecodeError):
-        raise HTTPException(status_code=401, detail="Не удалось определить игрока.") from None
-    now = int(time.time())
-    if auth_date > now + 60 or now - auth_date > 86_400:
-        raise HTTPException(status_code=401, detail="Открой игру заново из Telegram.")
-    name = " ".join(str(user.get("first_name") or "Котёнок").split())[:40]
-    return {"id": user_id, "name": name or "Котёнок"}
-
-
-def _authorize(init_data: str | None) -> dict:
-    try:
-        return _telegram_user(init_data or "")
-    except ValueError:
-        raise HTTPException(status_code=401, detail="Не удалось проверить вход в игру.") from None
-
-
-def _profile_dict(row: sqlite3.Row) -> dict:
-    return {
-        "name": row["display_name"],
-        "coins": row["coins"],
-        "items": json.loads(row["items_json"] or "{}"),
-        "equipment": json.loads(row["equipment_json"] or "{}"),
-        "placed": json.loads(row["placed_json"] or "[]"),
-        "barberry_friend": bool(row["barberry_friend"]),
-    }
-
-
-def _ensure_profile(db: sqlite3.Connection, user: dict) -> sqlite3.Row:
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    db.execute(
-        """INSERT INTO game_profiles (user_id, display_name, last_seen_at, created_at)
-           VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET display_name=excluded.display_name""",
-        (user["id"], user["name"], now, now),
+TASKS = {
+    "brush": "расчесать котика",
+    "litter": "убрать лоток",
+    "vomit": "убрать блювотину",
+    "feed": "покормить котика",
+}
+def setup_db(db: sqlite3.Connection) -> None:
+    db.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS cats (
+            cat_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            chat_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            serial INTEGER NOT NULL,
+            name TEXT NOT NULL DEFAULT '',
+            appearance_snapshot TEXT,
+            color TEXT NOT NULL,
+            personality TEXT NOT NULL DEFAULT 'Любознательный',
+            age_days INTEGER NOT NULL DEFAULT 0,
+            mood INTEGER NOT NULL DEFAULT 9,
+            xp INTEGER NOT NULL DEFAULT 0,
+            total_xp INTEGER NOT NULL DEFAULT 0,
+            level INTEGER NOT NULL DEFAULT 1,
+            stones INTEGER NOT NULL DEFAULT 0,
+            fish INTEGER NOT NULL DEFAULT 0,
+            feeder_food INTEGER NOT NULL DEFAULT 0,
+            feeder_level INTEGER NOT NULL DEFAULT 1,
+            in_shelter INTEGER NOT NULL DEFAULT 0,
+            shelter_warning_at INTEGER,
+            shelter_warning_sent INTEGER NOT NULL DEFAULT 0,
+            shelter_since INTEGER,
+            strength INTEGER NOT NULL DEFAULT 1,
+            agility INTEGER NOT NULL DEFAULT 1,
+            endurance INTEGER NOT NULL DEFAULT 1,
+            luck INTEGER NOT NULL DEFAULT 1,
+            adopted_on TEXT NOT NULL,
+            UNIQUE(chat_id, user_id, serial)
+        );
+        CREATE INDEX IF NOT EXISTS cats_current
+            ON cats(chat_id, user_id, cat_id);
+        CREATE TABLE IF NOT EXISTS cat_days (
+            cat_id INTEGER NOT NULL,
+            day TEXT NOT NULL,
+            task TEXT,
+            task_done INTEGER NOT NULL DEFAULT 0,
+            fed INTEGER NOT NULL DEFAULT 0,
+            message_count INTEGER NOT NULL DEFAULT 0,
+            fish_earned INTEGER NOT NULL DEFAULT 0,
+            activity_stones INTEGER NOT NULL DEFAULT 0,
+            finalized INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(cat_id, day)
+        );
+        CREATE TABLE IF NOT EXISTS stone_fishing_claims (
+            chat_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            day TEXT NOT NULL,
+            PRIMARY KEY(chat_id,user_id,day)
+        );
+        CREATE TABLE IF NOT EXISTS stone_ledger (
+            entry_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            chat_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            cat_id INTEGER NOT NULL,
+            delta INTEGER NOT NULL,
+            balance_after INTEGER NOT NULL,
+            source TEXT NOT NULL,
+            actor_id INTEGER,
+            details TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS stone_ledger_cat
+            ON stone_ledger(chat_id,user_id,entry_id DESC);
+        CREATE TABLE IF NOT EXISTS cat_name_prompts (
+            chat_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            prompt_message_id INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL,
+            PRIMARY KEY(chat_id,user_id)
+        );
+        CREATE TABLE IF NOT EXISTS cat_gate_notices (
+            chat_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            sent_at INTEGER NOT NULL,
+            PRIMARY KEY(chat_id,user_id)
+        );
+        CREATE TABLE IF NOT EXISTS daily_task_announcements (
+            chat_id INTEGER NOT NULL,
+            day TEXT NOT NULL,
+            slot INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'posting',
+            PRIMARY KEY(chat_id,day,slot)
+        );
+        """
     )
-    return db.execute("SELECT * FROM game_profiles WHERE user_id=?", (user["id"],)).fetchone()
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(cats)").fetchall()}
+    if "name" not in columns:
+        db.execute("ALTER TABLE cats ADD COLUMN name TEXT NOT NULL DEFAULT ''")
+    if "appearance_snapshot" not in columns:
+        db.execute("ALTER TABLE cats ADD COLUMN appearance_snapshot TEXT")
+    personality_was_missing = "personality" not in columns
+    if personality_was_missing:
+        db.execute("ALTER TABLE cats ADD COLUMN personality TEXT NOT NULL DEFAULT 'Любознательный'")
+    if "mood" not in columns:
+        db.execute("ALTER TABLE cats ADD COLUMN mood INTEGER NOT NULL DEFAULT 6")
+        if "hp" in columns:
+            db.execute("UPDATE cats SET mood=MIN(9,MAX(0,hp))")
+    if "feeder_food" not in columns:
+        db.execute("ALTER TABLE cats ADD COLUMN feeder_food INTEGER NOT NULL DEFAULT 0")
+    if "feeder_level" not in columns:
+        db.execute("ALTER TABLE cats ADD COLUMN feeder_level INTEGER NOT NULL DEFAULT 1")
+    for column, definition in (
+        ("in_shelter", "INTEGER NOT NULL DEFAULT 0"),
+        ("shelter_warning_at", "INTEGER"),
+        ("shelter_warning_sent", "INTEGER NOT NULL DEFAULT 0"),
+        ("shelter_since", "INTEGER"),
+    ):
+        if column not in columns:
+            db.execute(f"ALTER TABLE cats ADD COLUMN {column} {definition}")
+    day_columns = {row["name"] for row in db.execute("PRAGMA table_info(cat_days)").fetchall()}
+    if "activity_stones" not in day_columns:
+        db.execute("ALTER TABLE cat_days ADD COLUMN activity_stones INTEGER NOT NULL DEFAULT 0")
+    db.execute("UPDATE cats SET mood=MIN(9,MAX(0,mood))")
+    # Give earlier unnamed cats stable names and revive cats from the old lifecycle.
+    rows = db.execute(
+        "SELECT cat_id,color,serial FROM cats WHERE name IS NULL OR name=''"
+    ).fetchall()
+    for row in rows:
+        names = LEGACY_NAMES.get(row["color"], ("Котик",))
+        name = names[(int(row["serial"]) - 1) % len(names)]
+        db.execute("UPDATE cats SET name=? WHERE cat_id=?", (name, row["cat_id"]))
+    old_personalities = db.execute(
+        "SELECT cat_id FROM cats" if personality_was_missing
+        else "SELECT cat_id FROM cats WHERE personality IS NULL OR personality=''"
+    ).fetchall()
+    for row in old_personalities:
+        db.execute(
+            "UPDATE cats SET personality=? WHERE cat_id=?",
+            ("Любознательный", row["cat_id"]),
+        )
+    if "status" in columns:
+        db.execute("UPDATE cats SET status='alive'")
+        if "died_on" in columns:
+            db.execute("UPDATE cats SET died_on=NULL")
+        if "death_reason" in columns:
+            db.execute("UPDATE cats SET death_reason=NULL")
+    db.commit()
 
 
-def _first_visit_greeting(last_day: str | None, today: date) -> str | None:
-    if not last_day:
-        return "Привет! Я так рад, что ты заглянул(а). Давай устроимся поудобнее?"
+def _today() -> date:
     try:
-        days = (today - date.fromisoformat(last_day)).days
-    except ValueError:
+        return datetime.now(ZoneInfo("Asia/Yekaterinburg")).date()
+    except Exception:
+        return datetime.now(timezone.utc).date()
+
+
+def _task_for_day() -> str | None:
+    if random.random() >= TASK_CHANCE:
         return None
-    if days <= 0:
+    return random.choice(tuple(TASKS))
+
+
+def _daily(db: sqlite3.Connection, cat_id: int, day: date) -> sqlite3.Row:
+    day_text = day.isoformat()
+    row = db.execute(
+        "SELECT * FROM cat_days WHERE cat_id=? AND day=?", (cat_id, day_text)
+    ).fetchone()
+    if row is None:
+        db.execute(
+            "INSERT INTO cat_days(cat_id,day,task) VALUES(?,?,?)",
+            (cat_id, day_text, _task_for_day()),
+        )
+        db.commit()
+        row = db.execute(
+            "SELECT * FROM cat_days WHERE cat_id=? AND day=?", (cat_id, day_text)
+        ).fetchone()
+    return row
+
+
+def _current_cat(db: sqlite3.Connection, chat_id: int, user_id: int) -> sqlite3.Row | None:
+    return db.execute(
+        "SELECT * FROM cats WHERE chat_id=? AND user_id=? ORDER BY cat_id DESC LIMIT 1",
+        (chat_id, user_id),
+    ).fetchone()
+
+
+def change_stones(
+    db: sqlite3.Connection,
+    cat: sqlite3.Row,
+    delta: int,
+    source: str,
+    actor_id: int | None = None,
+    details: str = "",
+) -> bool:
+    """Change a cat's stone balance and record why it changed."""
+    delta = int(delta)
+    if delta == 0:
+        return True
+    current = db.execute("SELECT stones FROM cats WHERE cat_id=?", (cat["cat_id"],)).fetchone()
+    if not current or int(current["stones"]) + delta < 0:
+        return False
+    balance = int(current["stones"]) + delta
+    db.execute("UPDATE cats SET stones=? WHERE cat_id=?", (balance, cat["cat_id"]))
+    db.execute(
+        "INSERT INTO stone_ledger(chat_id,user_id,cat_id,delta,balance_after,source,actor_id,details,created_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?)",
+        (
+            int(cat["chat_id"]), int(cat["user_id"]), int(cat["cat_id"]), delta,
+            balance, str(source)[:100], actor_id, str(details)[:300], int(time.time()),
+        ),
+    )
+    return True
+
+
+def _new_cat(
+    db: sqlite3.Connection, chat_id: int, user_id: int, adopted_on: date, name: str
+) -> sqlite3.Row:
+    serial = db.execute(
+        "SELECT COALESCE(MAX(serial),0)+1 FROM cats WHERE chat_id=? AND user_id=?",
+        (chat_id, user_id),
+    ).fetchone()[0]
+    color = random.choice(COLORS)
+    cursor = db.execute(
+        "INSERT INTO cats(chat_id,user_id,serial,name,color,adopted_on) VALUES(?,?,?,?,?,?)",
+        (chat_id, user_id, serial, name, color, adopted_on.isoformat()),
+    )
+    cat_id = int(cursor.lastrowid)
+    _daily(db, cat_id, adopted_on)
+    db.commit()
+    return db.execute("SELECT * FROM cats WHERE cat_id=?", (cat_id,)).fetchone()
+
+
+def _cat_name(args: list[str]) -> str | None:
+    name = " ".join(" ".join(args).split())
+    if not name or len(name) > 24 or any(ord(char) < 32 for char in name):
         return None
-    if days >= 7:
-        return "Давно тебя не видел! Я так рад, что ты снова здесь 💙"
-    if days >= 3:
-        return "Три дня без прогулок! Я скучал и очень рад тебе 🐾"
-    if days == 2:
-        return "Ты снова пришёл(ла)! Я уже соскучился 🐾"
-    return "Тебя не было целый день, а я так скучал!"
+    return name
 
 
-class PresenceBody(BaseModel):
-    location: str = "home"
-    x: float = Field(default=45, ge=0, le=100)
-    y: float = Field(default=70, ge=0, le=100)
-
-
-class ItemBody(BaseModel):
-    item_id: str = Field(min_length=1, max_length=40)
-
-
-@router.get("/game")
-async def game_page():
-    return FileResponse(GAME_PAGE, media_type="text/html")
-
-
-@router.post("/api/game/open")
-async def game_open(x_telegram_init_data: str | None = Header(default=None)):
-    user = _authorize(x_telegram_init_data)
-    today = date.today()
-    with _connect() as db:
-        row = _ensure_profile(db, user)
-        greeting = _first_visit_greeting(row["last_visit_day"], today)
-        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+def _finish_day(db: sqlite3.Connection, cat: sqlite3.Row, day: date) -> int:
+    daily = _daily(db, int(cat["cat_id"]), day)
+    if daily["finalized"]:
+        return 0
+    if int(cat["in_shelter"] or 0):
         db.execute(
-            "UPDATE game_profiles SET last_seen_at=?, location='home', last_visit_day=? WHERE user_id=?",
-            (now, today.isoformat(), user["id"]),
+            "UPDATE cat_days SET finalized=1 WHERE cat_id=? AND day=?",
+            (cat["cat_id"], day.isoformat()),
         )
-        row = db.execute("SELECT * FROM game_profiles WHERE user_id=?", (user["id"],)).fetchone()
-        return {"player": _profile_dict(row), "greeting": greeting, "catalog": CATALOG, "slots": SLOT_NONE}
+        db.commit()
+        return 0
+    from social_game import finalize_auto_feed
 
-
-@router.get("/api/game/state")
-async def game_state(x_telegram_init_data: str | None = Header(default=None)):
-    user = _authorize(x_telegram_init_data)
-    with _connect() as db:
-        row = _ensure_profile(db, user)
-        return {"player": _profile_dict(row), "catalog": CATALOG, "slots": SLOT_NONE}
-
-
-@router.post("/api/game/presence")
-async def game_presence(payload: PresenceBody, x_telegram_init_data: str | None = Header(default=None)):
-    user = _authorize(x_telegram_init_data)
-    if payload.location not in {"home", "lawn"}:
-        raise HTTPException(status_code=422, detail="Неизвестное место.")
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    with _connect() as db:
-        _ensure_profile(db, user)
+    daily = finalize_auto_feed(db, cat, daily)
+    missed_feed = not bool(daily["fed"])
+    mood_loss = 3 if missed_feed else 0
+    if mood_loss:
+        current_mood = db.execute(
+            "SELECT mood,shelter_warning_at FROM cats WHERE cat_id=?", (cat["cat_id"],)
+        ).fetchone()
+        mood_lost = min(mood_loss, int(current_mood["mood"]))
         db.execute(
-            "UPDATE game_profiles SET last_seen_at=?, location=?, pos_x=?, pos_y=? WHERE user_id=?",
-            (now, payload.location, payload.x, payload.y, user["id"]),
+            "UPDATE cats SET mood=MAX(0,mood-?) WHERE cat_id=?",
+            (mood_loss, cat["cat_id"]),
         )
-        if payload.location != "lawn":
-            return {"players": []}
-        threshold = datetime.now(timezone.utc).timestamp() - 45
-        players = db.execute(
-            """SELECT display_name, pos_x, pos_y, barberry_friend FROM game_profiles
-               WHERE location='lawn' AND user_id<>? AND last_seen_at>=? ORDER BY last_seen_at DESC LIMIT 30""",
-            (user["id"], datetime.fromtimestamp(threshold, timezone.utc).isoformat(timespec="seconds")),
+        if int(current_mood["mood"]) > 0 and mood_lost >= int(current_mood["mood"]):
+            db.execute(
+                "UPDATE cats SET shelter_warning_at=?,shelter_warning_sent=0 WHERE cat_id=?",
+                (int(time.time()), cat["cat_id"]),
+            )
+    else:
+        mood_lost = 0
+    db.execute(
+        "UPDATE cat_days SET finalized=1 WHERE cat_id=? AND day=?",
+        (cat["cat_id"], day.isoformat()),
+    )
+    db.commit()
+    return mood_lost
+
+
+def _prepare_cat(
+    db: sqlite3.Connection,
+    chat_id: int,
+    user_id: int,
+    create: bool = False,
+    new_name: str | None = None,
+) -> tuple[sqlite3.Row | None, sqlite3.Row | None, list[str]]:
+    today = _today()
+    cat = _current_cat(db, chat_id, user_id)
+    notices: list[str] = []
+    if cat is None:
+        if not create or not new_name:
+            return None, None, notices
+        cat = _new_cat(db, chat_id, user_id, today, new_name)
+        return cat, _daily(db, int(cat["cat_id"]), today), notices
+
+    last_row = db.execute(
+        "SELECT day FROM cat_days WHERE cat_id=? ORDER BY day DESC LIMIT 1",
+        (cat["cat_id"],),
+    ).fetchone()
+    if last_row is None:
+        daily = _daily(db, int(cat["cat_id"]), today)
+        return cat, daily, notices
+
+    last_day = date.fromisoformat(last_row["day"])
+    lost_mood_total = 0
+    while last_day < today:
+        lost_mood_total += _finish_day(db, cat, last_day)
+        next_day = last_day + timedelta(days=1)
+        cat = db.execute("SELECT * FROM cats WHERE cat_id=?", (cat["cat_id"],)).fetchone()
+        _daily(db, int(cat["cat_id"]), next_day)
+        last_day = next_day
+
+    if lost_mood_total:
+        owner = db.execute(
+            "SELECT username,first_name FROM known_users WHERE chat_id=? AND user_id=?",
+            (chat_id, user_id),
+        ).fetchone()
+        recipient = f"@{owner['username']}" if owner and owner["username"] else str(owner["first_name"] if owner else "хозяин")
+        mood_word = "пункт" if lost_mood_total % 10 == 1 and lost_mood_total % 100 != 11 else (
+            "пункта" if lost_mood_total % 10 in (2, 3, 4) and lost_mood_total % 100 not in (12, 13, 14) else "пунктов"
+        )
+        notices.append(
+            f"😿 {recipient}, за прошлые игровые дни в боте не сохранилась отметка о кормлении "
+            f"котика «{cat['name']}». Настроение снизилось на {lost_mood_total} {mood_word}. "
+            "Кормление за сегодня учитывается отдельно."
+        )
+    cat = db.execute("SELECT * FROM cats WHERE cat_id=?", (cat["cat_id"],)).fetchone()
+    if not int(cat["in_shelter"] or 0):
+        mood = int(cat["mood"])
+        warning_at = int(cat["shelter_warning_at"] or 0)
+        now = int(time.time())
+        if mood > 0 and warning_at:
+            db.execute(
+                "UPDATE cats SET shelter_warning_at=NULL,shelter_warning_sent=0 WHERE cat_id=?",
+                (cat["cat_id"],),
+            )
+        elif mood == 0:
+            if not warning_at:
+                warning_at = now
+                db.execute(
+                    "UPDATE cats SET shelter_warning_at=?,shelter_warning_sent=0 WHERE cat_id=?",
+                    (warning_at, cat["cat_id"]),
+                )
+            owner = db.execute(
+                "SELECT username,first_name FROM known_users WHERE chat_id=? AND user_id=?",
+                (chat_id, user_id),
+            ).fetchone()
+            recipient = f"@{owner['username']}" if owner and owner["username"] else str(
+                owner["first_name"] if owner else "хозяин"
+            )
+            if not int(cat["shelter_warning_sent"] or 0):
+                notices.append(
+                    f"⚠️ {recipient}, котик «{cat['name']}» плохо себя чувствует. "
+                    "Покорми его в течение суток, иначе его заберут в приют."
+                )
+                db.execute(
+                    "UPDATE cats SET shelter_warning_sent=1 WHERE cat_id=?", (cat["cat_id"],)
+                )
+            if now - warning_at >= SHELTER_GRACE_SECONDS:
+                db.execute(
+                    "UPDATE cats SET in_shelter=1,shelter_since=?,shelter_warning_at=NULL "
+                    "WHERE cat_id=?",
+                    (now, cat["cat_id"]),
+                )
+                notices.append(
+                    f"🏡 {recipient}, котика «{cat['name']}» забрали в приют. "
+                    f"Выкуп стоит {SHELTER_RESCUE_COST} камушка. Рыбалка и «Динамит» помогут их собрать."
+                )
+                from social_game import cancel_games_for_shelter
+
+                cancel_games_for_shelter(db, chat_id, user_id)
+        db.commit()
+    cat = db.execute("SELECT * FROM cats WHERE cat_id=?", (cat["cat_id"],)).fetchone()
+    daily = _daily(db, int(cat["cat_id"]), today)
+    return cat, daily, notices
+
+
+def process_cat_daily_statuses(db: sqlite3.Connection, send: GameSender) -> None:
+    """Advance daily care and shelter timers even when an owner is offline."""
+    rows = db.execute(
+        "SELECT chat_id,user_id FROM cats c WHERE cat_id=("
+        "SELECT MAX(c2.cat_id) FROM cats c2 WHERE c2.chat_id=c.chat_id AND c2.user_id=c.user_id)"
+    ).fetchall()
+    for row in rows:
+        _cat, _daily_row, notices = _prepare_cat(db, int(row["chat_id"]), int(row["user_id"]))
+        _send_notices(send, int(row["chat_id"]), notices)
+
+
+def _max_mood(cat: sqlite3.Row) -> int:
+    return MAX_MOOD
+
+
+def _add_progress(
+    db: sqlite3.Connection, cat: sqlite3.Row, xp: int, stones: int,
+    stone_source: str = "игровая награда", actor_id: int | None = None,
+) -> tuple[int, int]:
+    if stones:
+        change_stones(db, cat, stones, stone_source, actor_id)
+    db.commit()
+    return 0, 0
+
+
+def _task_text(daily: sqlite3.Row) -> str:
+    if not daily["task"]:
+        return "На сегодня задание не выпало."
+    if daily["task_done"]:
+        return f"✅ Задание выполнено: {TASKS[daily['task']]}."
+    return f"Сегодня нужно: {TASKS[daily['task']]}. Нажми кнопку действия ниже."
+
+
+def _task_prompt(
+    db: sqlite3.Connection, chat_id: int, user_id: int
+) -> tuple[str, dict[str, Any] | None, list[str]]:
+    cat, daily, notices = _prepare_cat(db, chat_id, user_id)
+    if not cat:
+        return "Сначала заведи котика командой /cat ИМЯ.", None, notices
+    from social_game import weekly_status
+
+    fishing_claimed = db.execute(
+        "SELECT 1 FROM stone_fishing_claims WHERE chat_id=? AND user_id=? AND day=?",
+        (chat_id, user_id, _today().isoformat()),
+    ).fetchone() is not None
+    fishing_status = "попытка использована" if fishing_claimed else "1 попытка доступна"
+    if int(cat["in_shelter"] or 0):
+        text = (
+            f"🏡 {cat['name']} сейчас в приюте. Для возвращения нужно {SHELTER_RESCUE_COST} камушка; "
+            f"сейчас у котика {cat['stones']}.\n"
+            f"🎣 Рыбалка: {fishing_status}. 💣 «Динамит» — ещё один способ собрать камушки."
+        )
+        return text, {"inline_keyboard": [
+            [{"text": "🎣 Порыбачить", "callback_data": f"fish:{user_id}:tasks"}],
+            [{"text": "💣 Играть в «Динамит»", "callback_data": f"dyna:start:{user_id}"}],
+            [{"text": f"🏡 Выкупить котика · {SHELTER_RESCUE_COST} 🪨", "callback_data": f"cat:rescue:{user_id}"}],
+            [{"text": "🐱 Назад к котику", "callback_data": f"cat:profile:{user_id}"}],
+        ]}, notices
+
+    feeding = (
+        "покормлен"
+        if daily["fed"]
+        else "можно покормить"
+        if int(cat["fish"]) > 0
+        else "нет рыбок для кормления"
+    )
+    text = (
+        f"🐾 Задания для {cat['name']}\n"
+        f"{_task_text(daily)}\n"
+        f"Сегодня котик {feeding}.\n\n"
+        f"🎣 Рыбалка: {fishing_status}.\n\n"
+        f"{weekly_status(db, chat_id, user_id)}"
+    )
+    buttons: list[list[dict[str, str]]] = []
+    task_actions = {"brush": ("brush", "🪮 Выполнить: расчесать"),
+                    "litter": ("clean", "🧹 Выполнить: убрать лоток"),
+                    "vomit": ("clean", "🧹 Выполнить: убрать сюрприз"),
+                    "feed": ("feed", "🐟 Выполнить: покормить")}
+    if daily["task"] and not daily["task_done"]:
+        action, label = task_actions[str(daily["task"])]
+        buttons.append([{
+            "text": label,
+            "callback_data": f"care:{user_id}:{action}:{daily['day']}",
+        }])
+    if not daily["fed"] and int(cat["fish"]) > 0 and daily["task"] != "feed":
+        buttons.append([{
+            "text": "🐟 Покормить котика",
+            "callback_data": f"care:{user_id}:feed:{daily['day']}",
+        }])
+    buttons.append([{
+        "text": "🎣 Порыбачить" if not fishing_claimed else "🎣 Рыбалка на сегодня использована",
+        "callback_data": f"fish:{user_id}:tasks",
+    }])
+    buttons.append([{"text": "🐱 Назад к котику", "callback_data": f"cat:profile:{user_id}"}])
+    markup = {"inline_keyboard": buttons} if buttons else None
+    return text, markup, notices
+
+
+def _edit_task_card(
+    chat_id: int,
+    message_id: int,
+    text: str,
+    keyboard: dict[str, Any] | None,
+    send: GameSender,
+    edit_message: Callable[..., Any],
+) -> None:
+    reply_markup = keyboard or {"inline_keyboard": []}
+    try:
+        edit_message(chat_id, message_id, text, reply_markup)
+    except Exception as exc:
+        error = str(exc).casefold()
+        if "message is not modified" in error:
+            return
+        if not any(
+            marker in error
+            for marker in ("message to edit not found", "message can't be edited", "message_id_invalid")
+        ):
+            raise
+        # A tap can race with the 90-second auto-delete. The action may already
+        # be committed, so replace the expired card instead of reporting failure.
+        send(
+            chat_id, text, reply_markup=reply_markup,
+            auto_delete_after=CAT_SECTION_DELETE_SECONDS,
+        )
+
+
+def _send_notices(send: GameSender, chat_id: int, notices: list[str]) -> None:
+    for notice in notices:
+        normalized = notice.casefold()
+        if "забрали в приют" in normalized or "отправили в детдом" in normalized or "отправили в детский дом" in normalized:
+            send(chat_id, notice, auto_delete_after=IMPORTANT_NOTICE_DELETE_SECONDS)
+        else:
+            send(chat_id, notice)
+
+
+def _cat_profile_text(
+    db: sqlite3.Connection, chat_id: int, user_id: int,
+    cat: sqlite3.Row,
+) -> str:
+    max_mood = _max_mood(cat)
+    mood_note = "🏡 Котик ждёт выкупа из приюта." if int(cat["in_shelter"] or 0) else (
+        "😿 Котику нужно немного заботы." if int(cat["mood"]) == 0 else ""
+    )
+    message_count = int(db.execute(
+        "SELECT COALESCE(SUM(message_count),0) FROM cat_days WHERE cat_id=?",
+        (cat["cat_id"],),
+    ).fetchone()[0])
+    owner = db.execute(
+        "SELECT username,first_name FROM known_users WHERE chat_id=? AND user_id=?",
+        (chat_id, user_id),
+    ).fetchone()
+    owner_name = f"@{owner['username']}" if owner and owner["username"] else str(owner["first_name"] if owner else "участник")
+    mood_note_line = f"\n{mood_note.strip()}" if mood_note else ""
+    if int(cat["in_shelter"] or 0):
+        return (
+            f"🏡 {cat['name']} — твой {cat['color']} котик сейчас в приюте.\n"
+            f"👤 Хозяин: {owner_name}\n"
+            f"🪨 Камушки: {cat['stones']} / {SHELTER_RESCUE_COST} для выкупа\n"
+            "Порыбачь или сыграй в «Динамит», чтобы собрать выкуп."
+        )
+    return (
+        f"🐱 {cat['name']} — твой {cat['color']} котик №{cat['serial']}\n"
+        f"👤 Хозяин: {owner_name}\n"
+        f"Настроение: {cat['mood']}/{max_mood} | 🐟 Рыбки: {cat['fish']} | 🪨 Камушки: {cat['stones']}\n"
+        f"💬 Сообщений: {message_count}\n"
+        f"{mood_note_line}\n"
+        "Выбери раздел кнопкой ниже."
+    )
+
+
+def set_bot_username(username: str) -> None:
+    global BOT_USERNAME
+    BOT_USERNAME = username.lstrip("@")
+
+
+def _cat_2d_button(chat_id: int, user_id: int) -> dict[str, Any]:
+    if BOT_USERNAME:
+        return {
+            "text": "🐾 Мой кот 2D",
+            "url": f"https://t.me/{BOT_USERNAME}?startapp=cat_{chat_id}",
+        }
+    return {"text": "🐾 Мой кот 2D", "callback_data": f"cat:2d:{user_id}"}
+
+
+def _cat_profile_markup(
+    user_id: int, in_shelter: bool = False, chat_id: int = 0
+) -> dict[str, Any]:
+    if in_shelter:
+        return {"inline_keyboard": [
+            [_cat_2d_button(chat_id, user_id)],
+            [{"text": "📅 Задания и помощь", "callback_data": f"cat:tasks:{user_id}"}],
+            [{"text": "💣 Играть в «Динамит»", "callback_data": f"dyna:start:{user_id}"}],
+            [{"text": f"🏡 Выкупить котика · {SHELTER_RESCUE_COST} 🪨", "callback_data": f"cat:rescue:{user_id}"}],
+        ]}
+    return {"inline_keyboard": [
+        [_cat_2d_button(chat_id, user_id)],
+        [{"text": "🪨 История камушков", "callback_data": f"cat:stones:{user_id}"}],
+        [{"text": "🎒 Инвентарь", "callback_data": f"shop:inventory:{user_id}"}],
+        [{"text": "📅 Задания", "callback_data": f"cat:tasks:{user_id}"}],
+        [{"text": "🛒 Магазин", "callback_data": f"shop:open:{user_id}"}],
+    ]}
+
+
+def _complete_task(
+    db: sqlite3.Connection,
+    cat: sqlite3.Row,
+    daily: sqlite3.Row,
+    expected: tuple[str, ...],
+) -> tuple[bool, int, bool]:
+    if not daily["task"] or daily["task"] not in expected:
+        return False, 0, False
+    if daily["task_done"]:
+        return False, 0, False
+    db.execute(
+        "UPDATE cat_days SET task_done=1 WHERE cat_id=? AND day=?",
+        (cat["cat_id"], daily["day"]),
+    )
+    from social_game import task_bonus_for_cat
+
+    _extra_xp, extra_stones = task_bonus_for_cat(db, cat)
+    stones_earned = 2 + extra_stones
+    _add_progress(db, cat, xp=0, stones=stones_earned, stone_source="ежедневное задание", actor_id=int(cat["user_id"]))
+    from social_game import record_weekly_event
+
+    weekly_completed = record_weekly_event(db, cat, "care")
+    return True, stones_earned, weekly_completed
+
+
+def _handle_feed(db: sqlite3.Connection, chat_id: int, user_id: int, send: GameSender) -> None:
+    cat, daily, notices = _prepare_cat(db, chat_id, user_id)
+    _send_notices(send, chat_id, notices)
+    if not cat:
+        send(chat_id, "Сначала заведи котика командой /cat.", auto_delete_after=FEED_NOTICE_DELETE_SECONDS)
+        return
+    if int(cat["in_shelter"] or 0):
+        send(chat_id, "🏡 Сначала выкупи котика из приюта за 3 камушка.", auto_delete_after=FEED_NOTICE_DELETE_SECONDS)
+        return
+    if daily["fed"]:
+        completed, stones_earned, weekly_completed = _complete_task(db, cat, daily, ("feed",))
+        if completed:
+            db.commit()
+            text = f"🐟 Котик уже покормлен, задание засчитано. Награда: +{stones_earned} 🪨."
+            if weekly_completed:
+                text += " 📅 Недельное задание выполнено! Награда добавлена."
+            send(chat_id, text, auto_delete_after=FEED_NOTICE_DELETE_SECONDS)
+            return
+        send(chat_id, "🐟 Сегодня котик уже покормлен.", auto_delete_after=FEED_NOTICE_DELETE_SECONDS)
+        return
+    if int(cat["fish"]) < 1:
+        send(
+            chat_id,
+            "😿 Нет рыбки. Каждые 5 сообщений дают одну; максимум — 3 за день.",
+            auto_delete_after=FEED_NOTICE_DELETE_SECONDS,
+        )
+        return
+    if int(cat["mood"]) >= _max_mood(cat) and daily["task"] != "feed":
+        send(chat_id, f"😺 У {cat['name']} полное настроение. Рыбка сохранена.", auto_delete_after=FEED_NOTICE_DELETE_SECONDS)
+        return
+    from social_game import mood_bonus_for_cat
+
+    mood_bonus = mood_bonus_for_cat(db, cat)
+    mood_room = max(0, _max_mood(cat) - int(cat["mood"]))
+    mood_added = min(mood_room, 3 + mood_bonus)
+    db.execute(
+        "UPDATE cats SET fish=fish-1,mood=mood+?,shelter_warning_at=NULL,shelter_warning_sent=0 "
+        "WHERE cat_id=?",
+        (mood_added, cat["cat_id"]),
+    )
+    db.execute(
+        "UPDATE cat_days SET fed=1,task_done=CASE WHEN task='feed' THEN 1 ELSE task_done END "
+        "WHERE cat_id=? AND day=?",
+        (cat["cat_id"], daily["day"]),
+    )
+    completed, stones_earned, weekly_completed = _complete_task(db, cat, daily, ("feed",))
+    db.commit()
+    text = f"😺 {cat['name']} съел рыбку."
+    if mood_added:
+        text += f" Настроение улучшилось на {mood_added}."
+    if completed:
+        text += f" Задание выполнено: +{stones_earned} камушка."
+    if weekly_completed:
+        text += " 📅 Недельное задание выполнено! Награда добавлена."
+    send(chat_id, text, auto_delete_after=FEED_NOTICE_DELETE_SECONDS)
+
+
+def _handle_care(
+    db: sqlite3.Connection,
+    chat_id: int,
+    user_id: int,
+    action: str,
+    send: GameSender,
+) -> None:
+    cat, daily, notices = _prepare_cat(db, chat_id, user_id)
+    _send_notices(send, chat_id, notices)
+    if not cat:
+        send(chat_id, "Сначала заведи котика командой /cat.")
+        return
+    expected = ("brush",) if action == "brush" else ("litter", "vomit")
+    completed, stones_earned, weekly_completed = _complete_task(db, cat, daily, expected)
+    db.commit()
+    if not completed:
+        if not daily["task"]:
+            send(
+                chat_id,
+                "На сегодня задания по уходу нет. Когда оно появится, действие будет доступно кнопкой в разделе «Задания».",
+            )
+        elif daily["task_done"]:
+            send(chat_id, f"Сегодня уже выполнено: {TASKS[str(daily['task'])]}.")
+        else:
+            send(
+                chat_id,
+                f"Сейчас нужно: {TASKS[str(daily['task'])]}. Открой раздел «Задания» и нажми кнопку действия.",
+            )
+        return
+    message = f"🐾 Отличная забота! +{stones_earned} камушка. Задание «{TASKS[daily['task']]}» выполнено."
+    if weekly_completed:
+        message += " 📅 Недельное задание выполнено! Награда добавлена."
+    send(chat_id, message)
+
+
+def _handle_stone_fishing(
+    db: sqlite3.Connection, chat_id: int, user_id: int, args: list[str], send: GameSender
+) -> None:
+    if args:
+        send(chat_id, "Рыбалка запускается без параметров: /fishing.")
+        return
+    cat = _current_cat(db, chat_id, user_id)
+    if not cat:
+        send(chat_id, "Сначала заведи котика командой /cat Имя.")
+        return
+
+    day = _today().isoformat()
+    cursor = db.execute(
+        "INSERT OR IGNORE INTO stone_fishing_claims(chat_id,user_id,day) VALUES(?,?,?)",
+        (chat_id, user_id, day),
+    )
+    if cursor.rowcount == 0:
+        send(chat_id, "🎣 Сегодня котик уже рыбачил. Следующая попытка будет завтра.")
+        return
+
+    found_stone = random.random() < STONE_FISHING_SUCCESS_CHANCE
+    if found_stone:
+        change_stones(db, cat, 1, "рыбалка", user_id)
+        db.commit()
+        send(chat_id, f"🎣 {cat['name']} вытащил камушек! +1 камушек. Теперь у котика {int(cat['stones']) + 1}.")
+    else:
+        db.commit()
+        send(chat_id, f"🐟 {cat['name']} сегодня ничего не поймал. Попробуй снова завтра!")
+
+
+def handle_command(
+    db: sqlite3.Connection,
+    message: dict[str, Any],
+    command: str,
+    args: list[str],
+    send: GameSender,
+) -> bool:
+    if command not in {"cat", "rename", "task", "feed", "brush", "clean", "fishing"}:
+        return False
+    chat_id = int(message["chat"]["id"])
+    user_id = int(message.get("from", {}).get("id", 0))
+    if not user_id:
+        return True
+    current_cat = _current_cat(db, chat_id, user_id)
+    if current_cat and int(current_cat["in_shelter"] or 0) and command not in {"cat", "fishing"}:
+        send(
+            chat_id,
+            "🏡 Котик в приюте. Пока доступны только /cat, /fishing и мини-игра «Динамит».",
+        )
+        return True
+
+    if command == "cat":
+        requested_name = _cat_name(args)
+        cat, daily, notices = _prepare_cat(
+            db, chat_id, user_id, create=True, new_name=requested_name
+        )
+        _send_notices(send, chat_id, notices)
+        if not cat:
+            if requested_name is None and _current_cat(db, chat_id, user_id) is None:
+                sent = send(
+                    chat_id,
+                    "🐾 Чтобы начать общаться в беседе, сначала заведи котика.\n"
+                    "Напиши имя в ответ на это сообщение или отправь команду /cat Снежок.\n"
+                    "Имя — до 24 символов.",
+                    reply_markup={"force_reply": True, "input_field_placeholder": "Имя котика"},
+                    auto_delete_after=300,
+                )
+                prompt_id = sent.get("message_id") if isinstance(sent, dict) else None
+                if prompt_id:
+                    db.execute(
+                        "INSERT INTO cat_name_prompts(chat_id,user_id,prompt_message_id,expires_at) VALUES(?,?,?,?) "
+                        "ON CONFLICT(chat_id,user_id) DO UPDATE SET prompt_message_id=excluded.prompt_message_id,expires_at=excluded.expires_at",
+                        (chat_id, user_id, int(prompt_id), int(time.time()) + 300),
+                    )
+                    db.commit()
+            else:
+                send(chat_id, "Не получилось создать котика. Попробуй /cat Снежок.")
+            return True
+        send(
+            chat_id, _cat_profile_text(db, chat_id, user_id, cat),
+            reply_markup=_cat_profile_markup(user_id, bool(cat["in_shelter"]), chat_id),
+            auto_delete_after=CAT_SECTION_DELETE_SECONDS,
+        )
+    elif command == "rename":
+        name = _cat_name(args)
+        if name is None:
+            send(chat_id, "Укажи новое имя: /rename Снежок (до 24 символов).")
+            return True
+        cat, _, notices = _prepare_cat(db, chat_id, user_id)
+        _send_notices(send, chat_id, notices)
+        if not cat:
+            send(chat_id, "Сначала заведи котика командой /cat Имя.")
+            return True
+        if name.casefold() == str(cat["name"]).casefold():
+            send(chat_id, f"🐱 Котика и так зовут {cat['name']}.")
+            return True
+        if int(cat["stones"]) < RENAME_COST:
+            send(chat_id, f"Переименование стоит {RENAME_COST} камушков. Сейчас у котика {cat['stones']}.")
+            return True
+        db.execute(
+            "UPDATE cats SET name=? WHERE cat_id=?",
+            (name, cat["cat_id"]),
+        )
+        change_stones(db, cat, -RENAME_COST, "смена имени", user_id, name)
+        db.commit()
+        send(chat_id, f"✨ Теперь котика зовут {name}. Потрачено {RENAME_COST} камушков.")
+    elif command == "task":
+        prompt, keyboard, notices = _task_prompt(db, chat_id, user_id)
+        _send_notices(send, chat_id, notices)
+        extra = {"reply_markup": keyboard} if keyboard else {}
+        extra["auto_delete_after"] = CAT_SECTION_DELETE_SECONDS
+        send(chat_id, prompt, **extra)
+    elif command == "feed":
+        _handle_feed(db, chat_id, user_id, send)
+    elif command == "fishing":
+        _handle_stone_fishing(db, chat_id, user_id, args, send)
+    elif command in ("brush", "clean"):
+        _handle_care(db, chat_id, user_id, command, send)
+    return True
+
+
+def handle_cat_name_reply(
+    db: sqlite3.Connection, message: dict[str, Any], send: GameSender
+) -> bool:
+    """Treat a reply to the /cat prompt as a cat-creation name."""
+    chat_id = int(message.get("chat", {}).get("id", 0))
+    user_id = int(message.get("from", {}).get("id", 0))
+    reply_id = int(message.get("reply_to_message", {}).get("message_id", 0))
+    if not chat_id or not user_id or not reply_id:
+        return False
+    prompt = db.execute(
+        "SELECT * FROM cat_name_prompts WHERE chat_id=? AND user_id=? AND prompt_message_id=?",
+        (chat_id, user_id, reply_id),
+    ).fetchone()
+    if not prompt:
+        return False
+    if int(prompt["expires_at"]) <= int(time.time()):
+        db.execute("DELETE FROM cat_name_prompts WHERE chat_id=? AND user_id=?", (chat_id, user_id))
+        db.commit()
+        send(chat_id, "Подсказка устарела. Отправь /cat ИМЯ, например /cat Снежок.")
+        return True
+    name = _cat_name([str(message.get("text", ""))])
+    if not name:
+        send(chat_id, "Имя должно содержать от 1 до 24 символов. Ответь на подсказку ещё раз.")
+        return True
+    db.execute("DELETE FROM cat_name_prompts WHERE chat_id=? AND user_id=?", (chat_id, user_id))
+    db.commit()
+    handle_command(db, message, "cat", [name], send)
+    return True
+
+
+def handle_fishing_callback(
+    db: sqlite3.Connection,
+    callback: dict[str, Any],
+    send: GameSender,
+    answer_callback: Callable[[str, str], Any],
+    edit_message: Callable[..., Any],
+) -> bool:
+    data = str(callback.get("data", ""))
+    if not data.startswith("fish:"):
+        return False
+    query_id = str(callback.get("id", ""))
+    user_id = int(callback.get("from", {}).get("id", 0))
+    message = callback.get("message", {})
+    chat_id = int(message.get("chat", {}).get("id", 0))
+    message_id = int(message.get("message_id", 0))
+    try:
+        parts = data.split(":")
+        owner_id = int(parts[1])
+        destination = parts[2] if len(parts) > 2 else "profile"
+    except (IndexError, ValueError):
+        answer_callback(query_id, "Кнопка рыбалки устарела. Открой /cat ещё раз.")
+        return True
+    if user_id != owner_id:
+        answer_callback(query_id, "Эта рыбалка доступна владельцу котика.")
+        return True
+    responses: list[str] = []
+
+    def capture(_chat_id: int, text: str, **_extra: Any) -> None:
+        responses.append(str(text))
+
+    _handle_stone_fishing(db, chat_id, user_id, [], capture)
+    cat, _daily, notices = _prepare_cat(db, chat_id, user_id)
+    _send_notices(send, chat_id, notices)
+    body = responses[-1] if responses else "Сегодня рыбалка недоступна."
+    if cat:
+        claimed = db.execute(
+            "SELECT 1 FROM stone_fishing_claims WHERE chat_id=? AND user_id=? AND day=?",
+            (chat_id, user_id, _today().isoformat()),
+        ).fetchone() is not None
+        if destination == "tasks" and not int(cat["in_shelter"] or 0):
+            text, back_markup, task_notices = _task_prompt(db, chat_id, user_id)
+            _send_notices(send, chat_id, task_notices)
+        else:
+            text = _cat_profile_text(db, chat_id, user_id, cat)
+            back_markup = _cat_profile_markup(user_id, bool(cat["in_shelter"]), chat_id)
+        edit_message(
+            chat_id, message_id,
+            f"{text}\n\n{body}\nСегодня: {'попытка использована' if claimed else 'попытка доступна'}.",
+            back_markup,
+        )
+    answer_callback(query_id, "Рыбалка")
+    return True
+
+
+def handle_cat_callback(
+    db: sqlite3.Connection,
+    callback: dict[str, Any],
+    send: GameSender,
+    answer_callback: Callable[[str, str], Any],
+    edit_message: Callable[..., Any],
+) -> bool:
+    data = str(callback.get("data", ""))
+    if not data.startswith("cat:"):
+        return False
+    query_id = str(callback.get("id", ""))
+    user_id = int(callback.get("from", {}).get("id", 0))
+    message = callback.get("message", {})
+    chat_id = int(message.get("chat", {}).get("id", 0))
+    message_id = int(message.get("message_id", 0))
+    try:
+        _, section, owner_text = data.split(":", 2)
+        owner_id = int(owner_text)
+    except (ValueError, TypeError):
+        answer_callback(query_id, "Кнопка устарела. Открой /cat ещё раз.")
+        return True
+    if user_id != owner_id:
+        answer_callback(query_id, "Эта карточка принадлежит другому участнику.")
+        return True
+
+    cat, daily, notices = _prepare_cat(db, chat_id, user_id)
+    if not cat or not daily:
+        answer_callback(query_id, "Котик не найден. Создай его командой /cat ИМЯ.")
+        return True
+    _send_notices(send, chat_id, notices)
+
+    if int(cat["in_shelter"] or 0) and section not in {"profile", "tasks", "rescue", "2d"}:
+        answer_callback(query_id, "Котик в приюте. Доступны рыбалка, «Динамит» и выкуп.")
+        return True
+
+    if section == "2d":
+        send(
+            chat_id,
+            "🐾 Чтобы открыть 2D-котика, настрой Mini App в BotFather и укажи адрес страницы /miniapp на своём HTTPS-хостинге.",
+        )
+        answer_callback(query_id, "Нужно подключить Mini App в BotFather.")
+        return True
+    if section == "stones":
+        entries = db.execute(
+            "SELECT delta,source,details FROM stone_ledger WHERE chat_id=? AND user_id=? "
+            "ORDER BY entry_id DESC LIMIT 8",
+            (chat_id, user_id),
         ).fetchall()
-        return {"players": [{"name": p["display_name"], "x": p["pos_x"], "y": p["pos_y"], "friend": bool(p["barberry_friend"])} for p in players]}
-
-
-@router.post("/api/game/friend")
-async def game_friend(x_telegram_init_data: str | None = Header(default=None)):
-    user = _authorize(x_telegram_init_data)
-    with _connect() as db:
-        _ensure_profile(db, user)
-        db.execute("UPDATE game_profiles SET barberry_friend=1 WHERE user_id=?", (user["id"],))
-        return {"ok": True}
-
-
-@router.post("/api/game/buy")
-async def game_buy(payload: ItemBody, x_telegram_init_data: str | None = Header(default=None)):
-    user = _authorize(x_telegram_init_data)
-    item = CATALOG.get(payload.item_id)
-    if item is None:
-        raise HTTPException(status_code=404, detail="Такой вещи нет в лавке.")
-    with _connect() as db:
-        row = _ensure_profile(db, user)
-        items = json.loads(row["items_json"] or "{}")
-        if items.get(payload.item_id):
-            raise HTTPException(status_code=409, detail="Эта вещь уже есть в инвентаре.")
-        if row["coins"] < item["price"]:
-            raise HTTPException(status_code=409, detail="Пока не хватает монет.")
-        items[payload.item_id] = 1
-        equipment = json.loads(row["equipment_json"] or "{}")
-        if item["slot"] in SLOT_NONE:
-            equipment[item["slot"]] = payload.item_id
+        lines = [f"🪨 Баланс {cat['name']}: {cat['stones']} камушков", "Последние изменения:"]
+        if entries:
+            for entry in entries:
+                sign = "+" if int(entry["delta"]) > 0 else ""
+                detail = f" — {entry['details']}" if entry["details"] else ""
+                lines.append(f"• {sign}{entry['delta']} · {entry['source']}{detail}")
+        else:
+            lines.append("Пока изменений баланса не было.")
+    elif section == "tasks":
+        text, keyboard, task_notices = _task_prompt(db, chat_id, user_id)
+        _send_notices(send, chat_id, task_notices)
+        _edit_task_card(chat_id, message_id, text, keyboard, send, edit_message)
+        answer_callback(query_id, "Задания")
+        return True
+    elif section == "profile":
+        text = _cat_profile_text(db, chat_id, user_id, cat)
+        edit_message(chat_id, message_id, text, _cat_profile_markup(user_id, bool(cat["in_shelter"]), chat_id))
+        answer_callback(query_id, "Карточка котика")
+        return True
+    elif section == "rescue":
+        if not int(cat["in_shelter"] or 0):
+            answer_callback(query_id, "Котик не в приюте.")
+            return True
+        if int(cat["stones"]) < SHELTER_RESCUE_COST:
+            answer_callback(query_id, f"Нужно ещё {SHELTER_RESCUE_COST - int(cat['stones'])} камушка.")
+            return True
+        change_stones(db, cat, -SHELTER_RESCUE_COST, "выкуп из приюта", user_id)
         db.execute(
-            "UPDATE game_profiles SET coins=coins-?, items_json=?, equipment_json=? WHERE user_id=?",
-            (item["price"], json.dumps(items, ensure_ascii=False), json.dumps(equipment, ensure_ascii=False), user["id"]),
+            "UPDATE cats SET in_shelter=0,mood=3,shelter_since=NULL,shelter_warning_at=NULL,"
+            "shelter_warning_sent=0 WHERE cat_id=?",
+            (cat["cat_id"],),
         )
-        fresh = db.execute("SELECT * FROM game_profiles WHERE user_id=?", (user["id"],)).fetchone()
-        return {"player": _profile_dict(fresh)}
+        db.commit()
+        fresh_cat = _current_cat(db, chat_id, user_id)
+        edit_message(
+            chat_id, message_id, _cat_profile_text(db, chat_id, user_id, fresh_cat),
+            _cat_profile_markup(user_id, False, chat_id),
+        )
+        answer_callback(query_id, f"Котик вернулся! Настроение 3/{MAX_MOOD}.")
+        return True
+    else:
+        answer_callback(query_id, "Раздел не найден. Открой /cat ещё раз.")
+        return True
+
+    edit_message(
+        chat_id, message_id, "\n".join(lines),
+        {"inline_keyboard": [[{"text": "🐱 Назад к котику", "callback_data": f"cat:profile:{user_id}"}]]},
+    )
+    answer_callback(query_id, "Готово")
+    return True
 
 
-@router.post("/api/game/equip")
-async def game_equip(payload: ItemBody, x_telegram_init_data: str | None = Header(default=None)):
-    user = _authorize(x_telegram_init_data)
-    with _connect() as db:
-        row = _ensure_profile(db, user)
-        equipment = json.loads(row["equipment_json"] or "{}")
-        if payload.item_id.startswith("none:"):
-            slot = payload.item_id.split(":", 1)[1]
-            if slot not in SLOT_NONE:
-                raise HTTPException(status_code=404, detail="Неизвестный слот украшения.")
-            equipment[slot] = ""
-        else:
-            item = CATALOG.get(payload.item_id)
-            items = json.loads(row["items_json"] or "{}")
-            if item is None or item["slot"] not in SLOT_NONE or not items.get(payload.item_id):
-                raise HTTPException(status_code=409, detail="Эту вещь сначала нужно купить.")
-            equipment[item["slot"]] = payload.item_id
-        db.execute("UPDATE game_profiles SET equipment_json=? WHERE user_id=?", (json.dumps(equipment), user["id"]))
-        fresh = db.execute("SELECT * FROM game_profiles WHERE user_id=?", (user["id"],)).fetchone()
-        return {"player": _profile_dict(fresh)}
+def handle_task_callback(
+    db: sqlite3.Connection,
+    callback: dict[str, Any],
+    send: GameSender,
+    answer_callback: Callable[[str, str], Any],
+    edit_message: Callable[..., Any],
+) -> bool:
+    data = str(callback.get("data", ""))
+    if not data.startswith("care:"):
+        return False
+    query_id = str(callback.get("id", ""))
+    user = callback.get("from", {})
+    user_id = int(user.get("id", 0))
+    message = callback.get("message", {})
+    chat = message.get("chat", {})
+    chat_id = int(chat.get("id", 0))
+    message_id = int(message.get("message_id", 0))
+    try:
+        _, owner_text, action, day_text = data.split(":", 3)
+        owner_id = int(owner_text)
+    except (ValueError, TypeError):
+        answer_callback(query_id, "Кнопка устарела. Отправь /task ещё раз.")
+        return True
+    if user_id != owner_id:
+        answer_callback(query_id, "Эта кнопка предназначена владельцу котика.")
+        return True
+    if action not in {"brush", "clean", "feed"}:
+        answer_callback(query_id, "Неизвестное действие. Открой /task ещё раз.")
+        return True
+    cat, daily, notices = _prepare_cat(db, chat_id, user_id)
+    if not cat:
+        answer_callback(query_id, "Сначала заведи котика командой /cat ИМЯ.")
+        return True
+    _send_notices(send, chat_id, notices)
+    if int(cat["in_shelter"] or 0):
+        answer_callback(query_id, "Котик в приюте. Доступны рыбалка и «Динамит».")
+        return True
+    if str(daily["day"]) != day_text:
+        answer_callback(query_id, "Это задание уже устарело. Открой /task, чтобы увидеть сегодняшнее.")
+        return True
+    expected_action = {
+        "brush": "brush", "litter": "clean", "vomit": "clean", "feed": "feed",
+    }.get(str(daily["task"]))
+    task_button = expected_action == action and not bool(daily["task_done"])
+    daily_feed_button = action == "feed" and not bool(daily["fed"])
+    if not task_button and not daily_feed_button:
+        answer_callback(query_id, "Задание уже выполнено или изменилось. Открой /task ещё раз.")
+        return True
+
+    responses: list[str] = []
+
+    def capture(_chat_id: int, text: str, **_extra: Any) -> None:
+        responses.append(str(text))
+
+    if action == "feed":
+        _handle_feed(db, chat_id, user_id, capture)
+    else:
+        _handle_care(db, chat_id, user_id, action, capture)
+    prompt, keyboard, extra_notices = _task_prompt(db, chat_id, user_id)
+    _send_notices(send, chat_id, extra_notices)
+    if responses:
+        prompt += "\n\n" + responses[-1]
+    _edit_task_card(chat_id, message_id, prompt, keyboard, send, edit_message)
+    answer_callback(query_id, "Готово")
+    return True
 
 
-@router.post("/api/game/place")
-async def game_place(payload: ItemBody, x_telegram_init_data: str | None = Header(default=None)):
-    user = _authorize(x_telegram_init_data)
-    item = CATALOG.get(payload.item_id)
-    if item is None or item["slot"] != "furniture":
-        raise HTTPException(status_code=404, detail="Эту вещь нельзя разместить дома.")
-    with _connect() as db:
-        row = _ensure_profile(db, user)
-        items = json.loads(row["items_json"] or "{}")
-        if not items.get(payload.item_id):
-            raise HTTPException(status_code=409, detail="Сначала купи эту вещь в лавке.")
-        placed = json.loads(row["placed_json"] or "[]")
-        if payload.item_id in placed:
-            placed.remove(payload.item_id)
-        else:
-            placed.append(payload.item_id)
-        db.execute("UPDATE game_profiles SET placed_json=? WHERE user_id=?", (json.dumps(placed), user["id"]))
-        fresh = db.execute("SELECT * FROM game_profiles WHERE user_id=?", (user["id"],)).fetchone()
-        return {"player": _profile_dict(fresh)}
+def has_cat(db: sqlite3.Connection, chat_id: int, user_id: int) -> bool:
+    return _current_cat(db, chat_id, user_id) is not None
+
+
+def should_send_cat_gate_notice(db: sqlite3.Connection, chat_id: int, user_id: int) -> bool:
+    now = int(time.time())
+    row = db.execute(
+        "SELECT sent_at FROM cat_gate_notices WHERE chat_id=? AND user_id=?",
+        (chat_id, user_id),
+    ).fetchone()
+    if row and int(row["sent_at"]) > now - 300:
+        return False
+    db.execute(
+        "INSERT INTO cat_gate_notices(chat_id,user_id,sent_at) VALUES(?,?,?) "
+        "ON CONFLICT(chat_id,user_id) DO UPDATE SET sent_at=excluded.sent_at",
+        (chat_id, user_id, now),
+    )
+    db.commit()
+    return True
+
+
+def announce_due_daily_tasks(db: sqlite3.Connection, send: GameSender) -> None:
+    """At 10:00 and 20:00 Yekaterinburg time, mention members with a daily task."""
+    now = datetime.now(ZoneInfo("Asia/Yekaterinburg"))
+    if not ((now.hour == 10 or now.hour == 20) and now.minute < 15):
+        return
+    slot = 10 if now.hour == 10 else 20
+    day = now.date()
+    groups = db.execute("SELECT DISTINCT chat_id FROM cats WHERE chat_id<0").fetchall()
+    for group in groups:
+        chat_id = int(group["chat_id"])
+        cursor = db.execute(
+            "INSERT OR IGNORE INTO daily_task_announcements(chat_id,day,slot,status) VALUES(?,?,?,'posting')",
+            (chat_id, day.isoformat(), slot),
+        )
+        if cursor.rowcount == 0:
+            continue
+        current_cats = db.execute(
+            "SELECT c.* FROM cats c WHERE c.chat_id=? AND c.cat_id=("
+            "SELECT MAX(c2.cat_id) FROM cats c2 WHERE c2.chat_id=c.chat_id AND c2.user_id=c.user_id)",
+            (chat_id,),
+        ).fetchall()
+        lines: list[str] = []
+        for cat in current_cats:
+            daily = _daily(db, int(cat["cat_id"]), day)
+            if not daily["task"] or daily["task_done"]:
+                continue
+            user = db.execute(
+                "SELECT username,first_name FROM known_users WHERE chat_id=? AND user_id=?",
+                (chat_id, cat["user_id"]),
+            ).fetchone()
+            if user and user["username"]:
+                who = "@" + str(user["username"])
+            else:
+                display = html.escape(str(user["first_name"] if user else cat["name"]))
+                who = f'<a href="tg://user?id={int(cat["user_id"])}">{display}</a>'
+            lines.append(f"• {who} — {TASKS[str(daily['task'])]} ({html.escape(str(cat['name']))})")
+        try:
+            if lines:
+                send(
+                    chat_id,
+                    f"🐾 Ежедневные задания на сегодня — {slot:02d}:00, Екатеринбург:\n" + "\n".join(lines),
+                    parse_mode="HTML",
+                )
+        except Exception:
+            db.execute(
+                "DELETE FROM daily_task_announcements WHERE chat_id=? AND day=? AND slot=?",
+                (chat_id, day.isoformat(), slot),
+            )
+            db.commit()
+            raise
+        db.execute(
+            "UPDATE daily_task_announcements SET status='sent' WHERE chat_id=? AND day=? AND slot=?",
+            (chat_id, day.isoformat(), slot),
+        )
+        db.commit()
+
+
+def is_activity_message(message: dict[str, Any]) -> bool:
+    user = message.get("from", {})
+    if not user or user.get("is_bot"):
+        return False
+    text = message.get("text", "") or ""
+    if text.lstrip().startswith("/"):
+        return False
+    return bool(
+        text.strip()
+        or (message.get("caption", "") or "").strip()
+        or any(
+            key in message
+            for key in ("photo", "video", "audio", "voice", "document", "sticker", "animation", "video_note")
+        )
+    )
+
+
+def record_group_message(
+    db: sqlite3.Connection, message: dict[str, Any], send: GameSender
+) -> None:
+    if not is_activity_message(message):
+        return
+    user = message.get("from", {})
+    chat_id = int(message["chat"]["id"])
+    user_id = int(user["id"])
+    cat, _, notices = _prepare_cat(db, chat_id, user_id)
+    _send_notices(send, chat_id, notices)
+    if not cat:
+        return
+    daily = _daily(db, int(cat["cat_id"]), _today())
+    new_count = int(daily["message_count"]) + 1
+    if int(cat["in_shelter"] or 0):
+        db.execute(
+            "UPDATE cat_days SET message_count=?,fish_earned=MAX(fish_earned,?) WHERE cat_id=? AND day=?",
+            (new_count, min(3, new_count // 5), cat["cat_id"], daily["day"]),
+        )
+        db.commit()
+        return
+    fish_limit = min(3, new_count // 5)
+    earned = int(daily["fish_earned"])
+    notifications: list[str] = []
+    if fish_limit > earned:
+        add_count = fish_limit - earned
+        stored = min(add_count, max(0, MAX_FISH - int(cat["fish"])))
+        db.execute(
+            "UPDATE cats SET fish=fish+? WHERE cat_id=?",
+            (stored, cat["cat_id"]),
+        )
+        if stored:
+            notifications.append(
+                f"🐟 {cat['color'].capitalize()} котик нашёл рыбку! В запасе: {int(cat['fish']) + stored}/{MAX_FISH}."
+            )
+    db.execute(
+        "UPDATE cat_days SET message_count=?,fish_earned=MAX(fish_earned,?) WHERE cat_id=? AND day=?",
+        (new_count, fish_limit, cat["cat_id"], daily["day"]),
+    )
+    db.commit()
+    for notification in notifications:
+        send(chat_id, notification, auto_delete_after=FISH_NOTICE_DELETE_SECONDS)
+    from social_game import record_weekly_event
+
+    if record_weekly_event(db, cat, "messages"):
+        send(chat_id, f"📅 {cat['name']} выполнил недельное задание! Награда добавлена.")
+
+

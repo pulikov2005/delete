@@ -138,6 +138,62 @@
     .service-error { color:#b43e48; }
     .hidden { display:none; }
     .paw { color:var(--accent); }
+    .game-card { padding:10px; overflow:hidden; color:#f5e6c6; background:#332e27; border:2px solid #796147; border-radius:15px; box-shadow:0 12px 30px #22180f55; }
+    .game-hud { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:5px 5px 10px; }
+    .game-hud small { color:#c7ae83; font-size:9px; letter-spacing:1.5px; }
+    .game-cat-name { margin:2px 0; color:#ffe4a8; font-size:20px; }
+    .game-mood { color:#e7a7a4; font-size:12px; }
+    .game-wallet { display:flex; flex-direction:column; gap:7px; padding:9px 11px; border:2px solid #7e6549; border-radius:8px; color:#ffe4a8; background:#463a2e; font-size:13px; }
+    .game-scene { position:relative; width:100%; height:min(66vh,620px); min-height:390px; overflow:hidden; border:3px solid #7b6546; border-radius:7px; background:#4d7540; image-rendering:pixelated; }
+    #game-canvas { display:block; width:100%; height:100%; image-rendering:pixelated; }
+    .game-sprite { position:absolute; z-index:3; width:23%; max-width:110px; aspect-ratio:1; transform:translate(-50%,-50%); }
+    .game-sprite .pixel-cat { display:block; width:100%; height:100%; image-rendering:pixelated; filter:drop-shadow(2px 3px 0 #1e241c77); }
+    .game-cat-sprite { left:53%; top:73%; }
+    .game-scene[data-scene="lawn"] .game-cat-sprite { left:50%; top:81%; }
+    .scene-travel { position:absolute; z-index:5; left:50%; bottom:5%; transform:translateX(-50%); padding:10px 18px; border:2px solid #e6cc98; border-radius:8px; color:#3e3024; background:#fff0cd; box-shadow:2px 3px 0 #44342388; font:inherit; font-weight:800; white-space:nowrap; }
+    .scene-travel:active { transform:translate(-50%,2px); }
+    .game-tree { position:absolute; z-index:2; right:6%; bottom:22%; display:block; font-size:clamp(34px,12vw,56px); filter:drop-shadow(2px 3px 0 #1e241c77); }
+    .npc-sprite { left:55%; top:28%; padding:0; border:0; color:inherit; background:transparent; }
+    .npc-sprite .pixel-cat { animation:npc-idle 1.8s steps(2,end) infinite; }
+    .npc-sprite .sprite-label { display:block; margin-top:-1px; color:#fff1ce; font-size:9px; text-shadow:1px 1px #34291e; }
+    @keyframes npc-idle { 50% { transform:translateY(-3px); } }
+    #players-layer { position:absolute; inset:0; pointer-events:none; z-index:4; }
+    .other-player { position:absolute; width:17%; max-width:82px; aspect-ratio:1; transform:translate(-50%,-50%); text-align:center; }
+    .other-player canvas { width:100%; height:78%; image-rendering:pixelated; filter:drop-shadow(2px 3px 0 #1e241c77); }
+    .other-player span { display:block; max-width:100%; margin-top:-1px; overflow:hidden; padding:2px 5px; border:1px solid #d9c9a1; border-radius:5px; color:#fff1ce; background:#342d27d9; font-size:9px; text-overflow:ellipsis; white-space:nowrap; }
+    .game-bubble { position:absolute; z-index:5; top:10px; left:10px; right:10px; padding:9px 12px; border:2px solid #d8bd8b; border-radius:8px; color:#3e3024; background:#fff0cd; box-shadow:2px 3px 0 #44342388; font-size:13px; line-height:1.35; }
+    .game-dialog { position:absolute; z-index:8; inset:0; display:flex; align-items:flex-end; padding:12px; background:#1b1814a8; }
+    .game-dialog.hidden,.game-tree.hidden { display:none; }
+    .game-dialog-card { width:100%; padding:13px; border:3px solid #bd9868; border-radius:8px; color:#f7ecd5; background:#3d342d; box-shadow:3px 4px 0 #211a14; }
+    .game-dialog-card h3 { margin:0 0 7px; color:#f7c78f; font-size:16px; }
+    .game-dialog-card p { margin:0 0 12px; font-size:13px; line-height:1.45; }
+    .game-dialog-actions { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
+    .game-dialog-actions button,.game-nav button,.game-shortcuts button,.game-shop-tabs button { border:2px solid #967856; border-radius:6px; color:#f6e8cb; background:#504337; font:inherit; font-weight:700; }
+    .game-dialog-actions button { padding:9px 12px; }
+    .game-dialog-actions .primary { color:#38291f; background:#db9b69; }
+    .game-nav { display:grid; grid-template-columns:repeat(4,1fr); gap:5px; margin-top:9px; padding:6px; border:2px solid #796147; border-radius:8px; background:#342e27; }
+    .game-nav button { display:flex; min-width:0; flex-direction:column; align-items:center; gap:2px; padding:6px 2px; border-color:transparent; font-size:10px; }
+    .game-nav button span { font-size:18px; }
+    .game-nav button.active { border-color:#e4bf87; color:#38291f; background:#d89a68; }
+    .game-shortcuts { display:grid; grid-template-columns:repeat(4,1fr); gap:5px; margin-top:8px; }
+    .game-shortcuts button { padding:7px 2px; font-size:9px; }
+    .game-panel { margin-top:10px; padding:12px; border:2px solid #796147; border-radius:8px; background:#42382e; }
+    .game-panel h3 { margin:3px 0 9px; color:#f7c78f; font-size:17px; }
+    .game-panel p { color:#d5c5a5; font-size:12px; line-height:1.4; }
+    .game-shop-tabs { display:flex; gap:5px; overflow:auto; margin:9px 0; }
+    .game-shop-tabs button { flex:0 0 auto; padding:7px 9px; font-size:11px; }
+    .game-shop-tabs button.active { color:#38291f; background:#e2b27a; }
+    .game-shop-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+    .game-shop-item { min-width:0; padding:10px 6px; border:2px solid #76634d; border-radius:8px; background:#5a4c3e; text-align:center; }
+    .game-shop-icon { display:block; min-height:37px; font-size:27px; image-rendering:pixelated; }
+    .game-shop-item strong,.game-shop-item small { display:block; overflow-wrap:anywhere; }
+    .game-shop-item strong { margin:5px 0; font-size:12px; }
+    .game-shop-item small { color:#d4c1a0; font-size:10px; }
+    .game-shop-item button { margin-top:7px; padding:6px 8px; border:0; border-radius:5px; color:#34281f; background:#dca16e; font:inherit; font-size:10px; font-weight:700; }
+    .game-shop-item button:disabled { color:#d8cab1; background:#665c50; }
+    .game-item-action { width:100%; padding:7px; border:1px solid #b18f62; border-radius:6px; color:#f8e9cd; background:#66513a; font:inherit; font-size:10px; font-weight:700; }
+    .game-inventory-empty { padding:18px 8px; border:2px dashed #76634d; border-radius:8px; color:#d3c09d; text-align:center; font-size:12px; }
+    .home-legacy { display:none; }
     @media (prefers-reduced-motion: no-preference) {
       .cat { transform-origin:160px 180px; animation: breathe 3.4s ease-in-out infinite; }
       @keyframes breathe { 0%,100% { transform:translateY(0) scale(1); } 50% { transform:translateY(-2px) scale(1.008); } }
@@ -151,23 +207,41 @@
     <p class="subtitle">Личный котик с постоянной внешностью</p>
     <section id="loading" class="state">Загружаю твоего котика…</section>
     <section id="error" class="state hidden"></section>
-    <section id="profile" class="card hidden">
-      <div class="art" id="cat-art" role="img" aria-label="Твой 2D-котик"></div>
-      <div class="name" id="cat-name"></div>
-      <div class="look" id="cat-look"></div>
-      <div class="traits" id="cat-traits"></div>
-      <div class="stats">
-        <div class="stat"><b id="cat-mood"></b><span>настроение</span></div>
-        <div class="stat"><b id="cat-fish"></b><span>рыбки</span></div>
-        <div class="stat"><b id="cat-stones"></b><span>камушки</span></div>
+    <section id="profile" class="card game-card hidden">
+      <header class="game-hud">
+        <div><small>ДОМИК КОТИКА</small><h2 id="cat-name" class="game-cat-name"></h2><span class="game-mood">💗 <b id="cat-mood"></b></span></div>
+        <div class="game-wallet"><span>🪨 <b id="cat-stones"></b></span><span>🐟 <b id="cat-fish"></b></span></div>
+      </header>
+      <div class="game-scene" id="game-scene" data-scene="home">
+        <canvas id="game-canvas" width="320" height="560" aria-label="Пиксельный мир котика"></canvas>
+        <div id="welcome-bubble" class="game-bubble hidden"></div>
+        <div id="game-cat" class="game-sprite game-cat-sprite" aria-label="Твой котик"></div>
+        <div id="game-tree" class="game-tree hidden" aria-label="Ёлочка котика">🎄</div>
+        <button id="scene-travel" class="scene-travel" type="button">🌿 Выйти на лужайку</button>
+        <button id="barbarisik" class="game-sprite npc-sprite hidden" type="button" aria-label="Барбарисик"></button>
+        <div id="players-layer"></div>
+        <section id="game-dialog" class="game-dialog hidden" role="dialog" aria-modal="true">
+          <div class="game-dialog-card">
+            <h3 id="game-dialog-title">Барбарисик</h3>
+            <p id="game-dialog-text"></p>
+            <div class="game-dialog-actions" id="game-dialog-actions"></div>
+          </div>
+        </section>
       </div>
-      <p class="note" id="cat-note"></p>
-      <div class="profile-actions">
-        <button id="open-family" class="service-entry" type="button">💍 Моя семья</button>
-        <button id="open-friends" class="service-entry" type="button">👥 Друзья</button>
-        <button id="open-services" class="service-entry" type="button">🖥 Котоуслуги</button>
-        <button id="open-piano" class="service-entry" type="button">🎹 Пианино</button>
+      <section id="game-panel" class="game-panel hidden"></section>
+      <nav class="game-nav" aria-label="Игровое меню">
+        <button type="button" data-game-tab="home" class="active"><span>🏠</span>Дом</button>
+        <button type="button" data-game-tab="lawn"><span>🌿</span>Лужайка</button>
+        <button type="button" data-game-tab="shop"><span>🏪</span>Лавка</button>
+        <button type="button" data-game-tab="inventory"><span>🎒</span>Инвентарь</button>
+      </nav>
+      <div class="game-shortcuts">
+        <button id="open-family" type="button">💍 Семья</button>
+        <button id="open-friends" type="button">👥 Друзья</button>
+        <button id="open-piano" type="button">🎹 Пианино</button>
+        <button id="open-services" type="button">🖥 Котоуслуги</button>
       </div>
+      <div hidden><div id="cat-art"></div><div id="cat-look"></div><div id="cat-traits"></div><p id="cat-note"></p></div>
     </section>
     <section id="services-view" class="card hidden"><div id="services-content"></div></section>
     <section id="piano-view" class="card hidden">
@@ -227,7 +301,7 @@
     const tg = window.Telegram && window.Telegram.WebApp;
     let currentCatData = null;
     let socialData = null;
-    let friendsBackAction = "services-home";
+    let friendsBackAction = "marriage-create";
     let friendsBackText = "← Котоуслуги";
     if (tg) {
       tg.ready();
@@ -420,6 +494,241 @@
       return `Не удалось включить аудио${error && error.name ? ` (${error.name})` : ". Проверь, что файл загружен на хостинг."}`;
     }
 
+    let currentGameTab = "home";
+    let lawnPollTimer = null;
+    let barbarisikTapCount = 0;
+    let greetingTimer = null;
+    let shopCategory = "decor";
+    const gameCanvas = document.getElementById("game-canvas");
+    const gameContext = gameCanvas.getContext("2d");
+    const gameScene = document.getElementById("game-scene");
+    const gamePanel = document.getElementById("game-panel");
+    const gameCatalog = {
+      decor: [
+        {name:"Лежанка", icon:"🛏️", detail:"Уютное место для котика."},
+        {name:"Лягушка", icon:"🐸", detail:"Маленькая зелёная соседка."},
+        {name:"Ягодный куст", icon:"🫐", detail:"Украшение для лужайки."}
+      ],
+      head: [
+        {name:"Шляпа мага", icon:"🧙", detail:"Украшение на голову."},
+        {name:"Шляпа ковбоя", icon:"🤠", detail:"Украшение на голову."},
+        {name:"Венок", icon:"🌼", detail:"Украшение на голову."},
+        {name:"Бантик на ухе", icon:"🎀", detail:"Украшение на голову."},
+        {name:"Оленьи рожки", icon:"🦌", detail:"Сезонное украшение."},
+        {name:"Колпак эльфа", icon:"🧝", detail:"Сезонное украшение."},
+        {name:"Нимб", icon:"😇", detail:"Украшение на голову."},
+        {name:"Вязаная шапочка", icon:"🧶", detail:"Сезонное украшение."},
+        {name:"Праздничный колпак", icon:"🎉", detail:"Сезонное украшение."},
+        {name:"Колпак Санты", icon:"🎅", detail:"Сезонное украшение."}
+      ],
+      face: [
+        {name:"Тёмные очки", icon:"🕶️", detail:"Украшение на мордочку."},
+        {name:"Очки", icon:"👓", detail:"Украшение на мордочку."}
+      ],
+    };
+    const catalogTabs = [["decor", "Дом и лужайка"], ["head", "Голова"], ["face", "Лицо"]];
+
+    function pixelRect(ctx, x, y, width, height, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(Math.round(x), Math.round(y), Math.round(width), Math.round(height));
+    }
+
+    function drawPixelScene(scene) {
+      const ctx = gameContext;
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, gameCanvas.width, gameCanvas.height);
+      if (scene === "lawn") {
+        pixelRect(ctx, 0, 0, 320, 560, "#6e9a47");
+        pixelRect(ctx, 0, 0, 320, 98, "#91c3c0");
+        pixelRect(ctx, 0, 79, 320, 70, "#86b6a0");
+        pixelRect(ctx, 0, 132, 320, 82, "#5c8c58");
+        pixelRect(ctx, 0, 205, 320, 355, "#6e9a47");
+        pixelRect(ctx, 0, 184, 320, 18, "#a4c7a0");
+        pixelRect(ctx, 0, 202, 320, 18, "#70a6a0");
+        pixelRect(ctx, 0, 220, 320, 8, "#4e877e");
+        pixelRect(ctx, 0, 195, 320, 4, "#d8e6bf");
+        pixelRect(ctx, 18, 30, 104, 7, "#e4e6cc"); pixelRect(ctx, 32, 21, 86, 8, "#e4e6cc");
+        pixelRect(ctx, 198, 75, 96, 7, "#d4dfc2"); pixelRect(ctx, 216, 66, 78, 9, "#d4dfc2");
+        // Pixel tree, trunk, and foliage
+        pixelRect(ctx, 31, 126, 28, 147, "#6a4930"); pixelRect(ctx, 25, 182, 38, 22, "#805535");
+        [[8,94,58,45],[34,75,64,52],[64,104,55,43],[10,131,67,48],[55,135,63,42]].forEach(([x,y,w,h],i)=>pixelRect(ctx,x,y,w,h,["#315b3c","#3b7043","#426f45"][i%3]));
+        pixelRect(ctx, 226, 246, 76, 29, "#74816a"); pixelRect(ctx, 245, 230, 50, 20, "#87937a");
+        pixelRect(ctx, 250, 264, 54, 9, "#566552");
+        // Path and little campfire clearing
+        pixelRect(ctx, 85, 366, 153, 72, "#8e6f4f"); pixelRect(ctx, 99, 354, 124, 92, "#9b7955");
+        pixelRect(ctx, 138, 370, 45, 28, "#51463b"); pixelRect(ctx, 147, 361, 25, 15, "#f3a04d");
+        pixelRect(ctx, 151, 350, 16, 20, "#ffce69"); pixelRect(ctx, 145, 369, 29, 7, "#ca6540");
+        let seed = 41;
+        const rand = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+        for (let i=0;i<80;i++) {
+          const x=Math.floor(rand()*312), y=228+Math.floor(rand()*320);
+          pixelRect(ctx,x,y,3,3,rand()>.5?"#80a94c":"#5b8843");
+        }
+        for (const [x,y,color] of [[48,300,"#f7d96c"],[278,326,"#fff0cf"],[85,485,"#f6d46b"],[250,465,"#f7eee0"],[125,250,"#f1ce67"],[205,520,"#fff0cd"]]) {
+          pixelRect(ctx,x,y,5,5,color); pixelRect(ctx,x+2,y-3,2,3,"#4a733e");
+        }
+      } else if (scene === "shop") {
+        pixelRect(ctx,0,0,320,560,"#533e31");
+        pixelRect(ctx,0,0,320,340,"#806042");
+        for(let y=18;y<340;y+=28){ pixelRect(ctx,0,y,320,3,"#684c36"); for(let x=14;x<320;x+=64) pixelRect(ctx,x,y,2,28,"#74543a"); }
+        pixelRect(ctx,28,70,264,210,"#b77d4e"); pixelRect(ctx,38,78,244,192,"#efcc91");
+        pixelRect(ctx,22,60,276,24,"#5a3f31"); pixelRect(ctx,34,48,252,18,"#d98d58");
+        for(let x=38;x<286;x+=32){ pixelRect(ctx,x,48,16,18,x%2?"#f0cb8a":"#8d5741"); }
+        pixelRect(ctx,20,302,280,112,"#4e372b"); pixelRect(ctx,12,286,296,25,"#a9784b");
+        pixelRect(ctx,45,248,53,35,"#5f9148"); pixelRect(ctx,52,232,41,20,"#7cb056");
+        pixelRect(ctx,131,251,48,25,"#d7c08d"); pixelRect(ctx,203,246,52,35,"#71916a");
+        pixelRect(ctx,0,414,320,146,"#5a4432");
+      } else {
+        // The home and inventory share one cozy pixel-art room.
+        pixelRect(ctx,0,0,320,560,"#795b43");
+        pixelRect(ctx,0,0,320,298,"#8b694c");
+        for(let y=24;y<282;y+=36){ pixelRect(ctx,0,y,320,2,"#75563f"); for(let x=24;x<320;x+=72) pixelRect(ctx,x,y,2,36,"#7c5c43"); }
+        pixelRect(ctx,23,48,98,90,"#614c3a"); pixelRect(ctx,31,56,82,72,"#94c6d0");
+        pixelRect(ctx,37,96,24,32,"#9eb881"); pixelRect(ctx,61,83,44,45,"#77a277");
+        pixelRect(ctx,67,54,4,74,"#f1d8a4"); pixelRect(ctx,31,90,82,4,"#f1d8a4");
+        pixelRect(ctx,16,45,11,101,"#aa7850"); pixelRect(ctx,117,45,11,101,"#aa7850");
+        pixelRect(ctx,250,74,45,94,"#634833"); pixelRect(ctx,258,81,29,79,"#9b6841");
+        pixelRect(ctx,269,126,5,5,"#f0ce7d");
+        pixelRect(ctx,0,292,320,268,"#9b7148");
+        for(let y=300;y<560;y+=34){ pixelRect(ctx,0,y,320,3,"#805b3c"); for(let x=(y%2?0:38);x<320;x+=80) pixelRect(ctx,x,y,2,34,"#8d633f"); }
+        pixelRect(ctx,77,360,171,126,"#684b3d"); pixelRect(ctx,86,369,153,108,"#bb8059");
+        pixelRect(ctx,103,386,121,73,"#d79c68"); pixelRect(ctx,115,399,98,50,"#e9b77d");
+        // Simple starter cushion and the storage chest.
+        pixelRect(ctx,35,428,64,48,"#563b32"); pixelRect(ctx,40,418,55,53,"#c78365");
+        pixelRect(ctx,47,422,39,9,"#f0cf9a");
+        if(scene === "inventory") { pixelRect(ctx,223,445,65,58,"#60422e"); pixelRect(ctx,218,436,75,15,"#c28b50"); pixelRect(ctx,245,453,19,9,"#e4c078"); }
+      }
+      if (scene === "lawn") {
+        pixelRect(ctx,12,12,8,8,"#ffeaa0"); pixelRect(ctx,20,5,3,3,"#fff5ce");
+      }
+    }
+
+    function pixelCatCanvas(cat) {
+      const canvas = document.createElement("canvas");
+      canvas.className = "pixel-cat";
+      canvas.width = 48; canvas.height = 45;
+      const ctx = canvas.getContext("2d");
+      ctx.imageSmoothingEnabled = false;
+      const img = new Image();
+      img.onload = () => { ctx.clearRect(0,0,48,45); ctx.drawImage(img,0,0,48,45); };
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(renderCat(cat).svg)}`;
+      return canvas;
+    }
+
+    function setPixelCat(container, cat, label = "") {
+      container.replaceChildren(pixelCatCanvas(cat));
+      if (label) { const name = document.createElement("span"); name.className="sprite-label"; name.textContent=label; container.append(name); }
+    }
+
+    function showGameDialog(title, text, buttons) {
+      document.getElementById("game-dialog-title").textContent = title;
+      document.getElementById("game-dialog-text").textContent = text;
+      const actions = document.getElementById("game-dialog-actions");
+      actions.replaceChildren();
+      for (const item of buttons) {
+        const button = document.createElement("button");
+        button.textContent = item.label;
+        button.dataset.dialogAction = item.action;
+        if (item.primary) button.className = "primary";
+        actions.append(button);
+      }
+      document.getElementById("game-dialog").classList.remove("hidden");
+    }
+
+    function showBarbarisik() {
+      barbarisikTapCount += 1;
+      if (barbarisikTapCount === 1) {
+        showGameDialog("Барбарисик", "Сначала проверю все уголки. Потом выберу самый тёплый.", [
+          {label:"Послушать историю",action:"story",primary:true}
+        ]);
+      } else {
+        showBarbarisikStory();
+      }
+    }
+
+    function showBarbarisikStory() {
+      showGameDialog("История Барбарисика", "Когда-то я прятался в старом сарае и боялся грозы. Однажды вышел наружу, нашёл эту лужайку и понял: здесь всегда найдётся тёплый уголок и кто-нибудь, кто рад встрече.", [
+        {label:"Закрыть",action:"close"},{label:"Подружиться",action:"befriend",primary:true}
+      ]);
+    }
+
+    function renderShopPanel(category = shopCategory) {
+      shopCategory = category;
+      const tabs = catalogTabs.map(([key,title]) => `<button type="button" data-shop-category="${key}" class="${key===category?"active":""}">${title}</button>`).join("");
+      const items = gameCatalog[category] || [];
+      const cards = items.length ? items.map(item => `<article class="game-shop-item"><span class="game-shop-icon">${item.icon}</span><strong>${item.name}</strong><small>${item.detail}</small><small>Цена будет настроена</small><button type="button" disabled>Скоро в лавке</button></article>`).join("")
+        : `<div class="game-inventory-empty">Украшения для этого раздела добавим позже.</div>`;
+      gamePanel.innerHTML = `<h3>🏪 Лавка</h3><p>Декор для дома и новые украшения котика.</p><div class="game-shop-tabs">${tabs}</div><div class="game-shop-grid">${cards}</div>`;
+    }
+
+    function renderInventoryPanel() {
+      const names = {feeder:"Автокормушка",tree:"Ёлочка",robbery:"Грабёж",investigation:"Расследование"};
+      const inventory = Array.isArray(currentCatData?.inventory) ? currentCatData.inventory : [];
+      const items = inventory.filter(item => Number(item.quantity)>0 && !["feeder","tree"].includes(item.item_key)).map(item => `<article class="game-shop-item"><span class="game-shop-icon">🎒</span><strong>${escapeHtml(names[item.item_key] || item.item_key)}</strong><small>В инвентаре: ${Number(item.quantity)}</small></article>`).join("");
+      const feeder = inventory.some(item => item.item_key === "feeder" && Number(item.quantity)>0)
+        ? `<article class="game-shop-item"><span class="game-shop-icon">🤖</span><strong>Автокормушка · уровень ${Number(currentCatData.feeder_level || 1)}</strong><small>Запас: ${Number(currentCatData.feeder_food || 0)}/${[0,3,10,30][Number(currentCatData.feeder_level || 1)] || 3} рыбок</small><button class="game-item-action" type="button" data-item-action="refill_feeder">🐟 Пополнить рыбками</button></article>` : "";
+      const tree = inventory.some(item => item.item_key === "tree" && Number(item.quantity)>0)
+        ? `<article class="game-shop-item"><span class="game-shop-icon">🎄</span><strong>Ёлочка</strong><small>${currentCatData.tree_visible ? "Показывается рядом с котиком" : "Скрыта"}</small><button class="game-item-action" type="button" data-item-action="toggle_tree">${currentCatData.tree_visible ? "🙈 Скрыть" : "✨ Показать"}</button></article>` : "";
+      const cards = `${feeder}${tree}${items}`;
+      gamePanel.innerHTML = `<h3>🎒 Инвентарь</h3><p>Камушки: 🪨 ${Number(currentCatData.stones || 0)} · Рыбки: 🐟 ${Number(currentCatData.fish || 0)}/12</p>${cards ? `<div class="game-shop-grid">${cards}</div>` : `<div class="game-inventory-empty">Пока здесь пусто. Декор появится после покупок в лавке.</div>`}`;
+    }
+
+    function renderLawnPlayers(players) {
+      const layer = document.getElementById("players-layer");
+      layer.replaceChildren();
+      players.forEach((player,index) => {
+        const spot = [10 + (index % 5) * 20, 34 + Math.floor(index / 5) * 13];
+        const sprite = document.createElement("div");
+        sprite.className="other-player";
+        sprite.style.left=`${spot[0]}%`; sprite.style.top=`${spot[1]}%`;
+        const name = document.createElement("span");
+        name.textContent=player.cat_name || player.owner_label || "Котик";
+        sprite.append(pixelCatCanvas(player),name);
+        layer.append(sprite);
+      });
+    }
+
+    async function updateLawnPresence(scene = "home") {
+      try {
+        const data = await apiPost("lawn", {scene});
+        if (scene === "lawn" && currentGameTab === "lawn") renderLawnPlayers(data.players || []);
+      } catch (error) {
+        console.warn("Не удалось обновить лужайку:", error);
+      }
+    }
+
+    function setGameTab(tab) {
+      const previousTab = currentGameTab;
+      currentGameTab = tab;
+      document.querySelectorAll("[data-game-tab]").forEach(button => button.classList.toggle("active",button.dataset.gameTab===tab));
+      gameScene.dataset.scene = tab;
+      drawPixelScene(tab);
+      const travelButton = document.getElementById("scene-travel");
+      travelButton.classList.toggle("hidden",tab!=="home");
+      document.getElementById("game-cat").classList.toggle("hidden",tab==="shop");
+      document.getElementById("game-tree").classList.toggle("hidden",!currentCatData?.tree_visible || !["home","inventory"].includes(tab));
+      document.getElementById("barbarisik").classList.toggle("hidden",tab!=="lawn");
+      document.getElementById("game-dialog").classList.add("hidden");
+      gamePanel.classList.toggle("hidden",tab!=="shop" && tab!=="inventory");
+      if (tab === "shop") renderShopPanel();
+      else if (tab === "inventory") renderInventoryPanel();
+      if (lawnPollTimer !== null) window.clearInterval(lawnPollTimer);
+      lawnPollTimer = null;
+      document.getElementById("players-layer").replaceChildren();
+      if (tab === "lawn") {
+        updateLawnPresence("lawn");
+        lawnPollTimer = window.setInterval(() => updateLawnPresence("lawn"), 10000);
+      } else if (previousTab === "lawn") {
+        updateLawnPresence("home");
+      }
+    }
+
+    function leaveLawnPresence() {
+      if (lawnPollTimer !== null) window.clearInterval(lawnPollTimer);
+      lawnPollTimer = null;
+      if (currentGameTab === "lawn") updateLawnPresence("home");
+    }
+
     async function apiPost(path, payload = {}) {
       const response = await fetch(`/api/miniapp/${path}`, {
         method: "POST",
@@ -434,27 +743,31 @@
       return data;
     }
 
-    function showServiceError(error, backAction = "services-home") {
+    function showServiceError(error, backAction = "back-cat") {
       servicesContent.insertAdjacentHTML("beforeend",
         `<p class="service-status service-error">${escapeHtml(error.message || String(error))}</p>` +
         `<button class="service-back" data-action="${backAction}">← Назад</button>`);
     }
 
-    function serviceHeader(title, backAction = "services-home", backText = "← Котоуслуги") {
+    function serviceHeader(title, backAction = "back-cat", backText = "← К котику") {
       return `<div class="service-top"><button data-action="${backAction}">${backText}</button></div><h2 class="service-title">${title}</h2>`;
     }
 
     function openServices() {
+      leaveLawnPresence();
+      friendsBackAction = "marriage-create";
+      friendsBackText = "← Котоуслуги";
       document.getElementById("profile").classList.add("hidden");
       servicesView.classList.remove("hidden");
-      servicesContent.innerHTML = `<section class="state">Открываю Котоуслуги…</section>`;
+      servicesContent.innerHTML = `<section class="state">Открываю ЗАГС…</section>`;
       apiPost("social/state").then(data => {
         socialData = data;
-        renderServicesHome();
+        renderMarriageCreate();
       }).catch(error => showServiceError(error, "back-cat"));
     }
 
     function openFamily() {
+      leaveLawnPresence();
       document.getElementById("profile").classList.add("hidden");
       servicesView.classList.remove("hidden");
       servicesContent.innerHTML = `<section class="state">Загружаю семью…</section>`;
@@ -462,18 +775,6 @@
         socialData = data;
         renderFamilyPage();
       }).catch(error => showServiceError(error, "back-cat"));
-    }
-
-    function renderServicesHome() {
-      friendsBackAction = "services-home";
-      friendsBackText = "← Котоуслуги";
-      servicesContent.innerHTML = `
-        <div class="service-top"><button data-action="back-cat">← К котику</button></div>
-        <h2 class="service-title">🖥 Котоуслуги</h2>
-        <p class="service-copy">Подай заявление и создай семью.</p>
-        <div class="service-grid">
-          <button class="service-tile" data-action="marriage-create">💍<br>Подать заявление в ЗАГС · 10 🪨</button>
-        </div>`;
     }
 
     function renderMarriageCreate() {
@@ -489,7 +790,7 @@
       } else {
         body = `<p class="service-status">Сначала нужно добавить друга.</p><button class="service-primary" data-action="friends">Открыть друзей</button>`;
       }
-      servicesContent.innerHTML = `${serviceHeader("Подать заявление в ЗАГС", "services-home", "← Котоуслуги")}${body}`;
+      servicesContent.innerHTML = `${serviceHeader("💍 Заявление в ЗАГС")}${body}`;
     }
 
     function serviceRow(card, actions = "") {
@@ -589,6 +890,7 @@
     }
 
     function openFriends() {
+      leaveLawnPresence();
       friendsBackAction = "back-cat";
       friendsBackText = "← К котику";
       document.getElementById("profile").classList.add("hidden");
@@ -601,6 +903,7 @@
     }
 
     function openPiano() {
+      leaveLawnPresence();
       document.getElementById("profile").classList.add("hidden");
       servicesView.classList.add("hidden");
       pianoView.classList.remove("hidden");
@@ -617,6 +920,7 @@
       document.getElementById("piano-play").setAttribute("aria-label", "Играть");
       pianoView.classList.add("hidden");
       document.getElementById("profile").classList.remove("hidden");
+      setGameTab(currentGameTab);
     }
 
     document.getElementById("open-piano").addEventListener("click", openPiano);
@@ -703,6 +1007,49 @@
     document.getElementById("open-services").addEventListener("click", openServices);
     document.getElementById("open-family").addEventListener("click", openFamily);
     document.getElementById("open-friends").addEventListener("click", openFriends);
+    document.querySelectorAll("[data-game-tab]").forEach(button => {
+      button.addEventListener("click", () => setGameTab(button.dataset.gameTab));
+    });
+    document.getElementById("scene-travel").addEventListener("click", () => setGameTab("lawn"));
+    document.getElementById("game-panel").addEventListener("click", event => {
+      const tab = event.target.closest("[data-shop-category]");
+      if (tab) renderShopPanel(tab.dataset.shopCategory);
+    });
+    document.getElementById("game-panel").addEventListener("click", async event => {
+      const button = event.target.closest("[data-item-action]");
+      if (!button || button.disabled) return;
+      button.disabled = true;
+      try {
+        const result = await apiPost("inventory/action", {action:button.dataset.itemAction});
+        Object.assign(currentCatData, result);
+        document.getElementById("cat-fish").textContent = currentCatData.fish;
+        document.getElementById("cat-stones").textContent = currentCatData.stones;
+        document.getElementById("game-tree").classList.toggle("hidden",!currentCatData.tree_visible || !["home","inventory"].includes(currentGameTab));
+        renderInventoryPanel();
+        gamePanel.insertAdjacentHTML("afterbegin", `<p class="service-status">${escapeHtml(result.message)}</p>`);
+      } catch (error) {
+        button.disabled = false;
+        gamePanel.insertAdjacentHTML("afterbegin", `<p class="service-status service-error">${escapeHtml(error.message || String(error))}</p>`);
+      }
+    });
+    document.getElementById("barbarisik").addEventListener("click", showBarbarisik);
+    document.getElementById("game-dialog-actions").addEventListener("click", event => {
+      const button = event.target.closest("[data-dialog-action]");
+      if (!button) return;
+      if (button.dataset.dialogAction === "story") showBarbarisikStory();
+      else if (button.dataset.dialogAction === "befriend") {
+        showGameDialog("Барбарисик", "Он рад знакомству и остаётся на лужайке. Пока кнопка только знакомит вас — дополнительных действий ещё нет.", [
+          {label:"Закрыть",action:"close",primary:true}
+        ]);
+      } else document.getElementById("game-dialog").classList.add("hidden");
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) leaveLawnPresence();
+      else if (currentGameTab === "lawn" && !document.getElementById("profile").classList.contains("hidden")) {
+        updateLawnPresence("lawn");
+        if (lawnPollTimer === null) lawnPollTimer = window.setInterval(() => updateLawnPresence("lawn"), 10000);
+      }
+    });
     document.getElementById("services-content").addEventListener("input", event => {
       if (event.target.id !== "friend-search") return;
       const query = event.target.value.toLocaleLowerCase("ru").trim();
@@ -719,9 +1066,9 @@
         if (action === "back-cat") {
           servicesView.classList.add("hidden");
           document.getElementById("profile").classList.remove("hidden");
+          setGameTab(currentGameTab);
           return;
         }
-        if (action === "services-home") { renderServicesHome(); return; }
         if (action === "open-services") { openServices(); return; }
         if (action === "friends") { renderFriendsPage(); return; }
         if (action === "directory") { renderDirectory(); return; }
@@ -793,6 +1140,10 @@
           }
         }
         document.getElementById("cat-art").innerHTML = renderCatScene(data, art);
+        setPixelCat(document.getElementById("game-cat"), data);
+        const npc = {...data,name:"Барбарисик",color:"рыжий",appearance_seed:9913,appearance_snapshot:null,tree_visible:false};
+        setPixelCat(document.getElementById("barbarisik"), npc, "Барбарисик");
+        document.getElementById("game-tree").classList.toggle("hidden", !data.tree_visible);
         document.getElementById("cat-name").textContent = data.name;
         const look = [art.label];
         if (!(["трёхцветный окрас", "лысый"].includes(art.pattern))) look.push(art.pattern);
@@ -806,6 +1157,15 @@
         document.getElementById("cat-fish").textContent = data.fish;
         document.getElementById("cat-stones").textContent = data.stones;
         document.getElementById("cat-note").textContent = `Внешность закреплена за котиком. Сообщений в беседе: ${data.message_count}.`;
+        drawPixelScene("home");
+        setGameTab("home");
+        if (data.greeting) {
+          const bubble = document.getElementById("welcome-bubble");
+          bubble.textContent = data.greeting;
+          bubble.classList.remove("hidden");
+          if (greetingTimer !== null) window.clearTimeout(greetingTimer);
+          greetingTimer = window.setTimeout(() => bubble.classList.add("hidden"), 8500);
+        }
         document.getElementById("loading").classList.add("hidden");
         document.getElementById("profile").classList.remove("hidden");
       } catch (error) {

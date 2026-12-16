@@ -210,6 +210,20 @@ def setup_db(db: sqlite3.Connection) -> None:
         );
         CREATE INDEX IF NOT EXISTS miniapp_marriage_requests_inbox
             ON miniapp_marriage_requests(chat_id,status,target_id,applicant_id);
+        CREATE TABLE IF NOT EXISTS miniapp_lawn_presence (
+            chat_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY(chat_id,user_id)
+        );
+        CREATE INDEX IF NOT EXISTS miniapp_lawn_presence_active
+            ON miniapp_lawn_presence(chat_id,updated_at);
+        CREATE TABLE IF NOT EXISTS miniapp_cat_visits (
+            chat_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            last_opened_day TEXT NOT NULL,
+            PRIMARY KEY(chat_id,user_id)
+        );
         CREATE TABLE IF NOT EXISTS ttt_games (
             game_id INTEGER PRIMARY KEY AUTOINCREMENT,
             chat_id INTEGER NOT NULL,
