@@ -39,6 +39,29 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Cat Moderator", lifespan=lifespan)
 APP_DIR = Path(__file__).resolve().parent
+MINIAPP_SHOP_ITEMS = {
+    "bed": {"name": "Лежанка", "price": 15, "icon": "🛏️", "category": "decor", "detail": "Уютное место для котика."},
+    "frog": {"name": "Лягушка", "price": 10, "icon": "🐸", "category": "decor", "detail": "Маленькая зелёная соседка."},
+    "berry_bush": {"name": "Ягодный куст", "price": 12, "icon": "🫐", "category": "decor", "detail": "Украшение для лужайки."},
+    "witch_hat": {"name": "Шляпа мага", "price": 20, "icon": "🧙", "category": "head", "detail": "Украшение на голову."},
+    "cowboy_hat": {"name": "Шляпа ковбоя", "price": 20, "icon": "🤠", "category": "head", "detail": "Украшение на голову."},
+    "flower_crown": {"name": "Венок", "price": 10, "icon": "🌼", "category": "head", "detail": "Украшение на голову."},
+    "ear_bow": {"name": "Бантик на ухе", "price": 10, "icon": "🎀", "category": "head", "detail": "Украшение на голову."},
+    "antlers": {"name": "Оленьи рожки", "price": 20, "icon": "🦌", "category": "head", "detail": "Сезонное украшение."},
+    "elf_hat": {"name": "Колпак эльфа", "price": 15, "icon": "🧝", "category": "head", "detail": "Сезонное украшение."},
+    "halo": {"name": "Нимб", "price": 20, "icon": "😇", "category": "head", "detail": "Украшение на голову."},
+    "knit_hat": {"name": "Вязаная шапочка", "price": 15, "icon": "🧶", "category": "head", "detail": "Тёплое украшение."},
+    "party_hat": {"name": "Праздничный колпак", "price": 15, "icon": "🎉", "category": "head", "detail": "Украшение на голову."},
+    "santa_hat": {"name": "Колпак Санты", "price": 20, "icon": "🎅", "category": "head", "detail": "Сезонное украшение."},
+    "sunglasses": {"name": "Тёмные очки", "price": 10, "icon": "🕶️", "category": "face", "detail": "Украшение на мордочку."},
+    "glasses": {"name": "Очки", "price": 5, "icon": "👓", "category": "face", "detail": "Украшение на мордочку."},
+}
+MINIAPP_ACTIONS = {
+    "pet": "погладить котика",
+    "play": "поиграть с котиком",
+    "call": "позвать котика",
+}
+MINIAPP_NPC_KEY = "barbarisik"
 
 
 @app.get("/miniapp")
@@ -136,6 +159,31 @@ def _miniapp_daily_greeting(db: sqlite3.Connection, chat_id: int, user_id: int) 
     return random.choice(lines)
 
 
+def _miniapp_inventory_state(db: sqlite3.Connection, cat_id: int) -> dict[str, object]:
+    rows = db.execute(
+        "SELECT item_key,quantity,is_active FROM cat_items WHERE cat_id=? AND quantity>0 ORDER BY item_key",
+        (cat_id,),
+    ).fetchall()
+    positions = db.execute(
+        "SELECT item_key,scene,x,y FROM miniapp_decor_positions WHERE cat_id=?",
+        (cat_id,),
+    ).fetchall()
+    return {
+        "inventory": [
+            {"item_key": str(row["item_key"]), "quantity": int(row["quantity"])} for row in rows
+        ],
+        "active_items": [str(row["item_key"]) for row in rows if int(row["is_active"] or 0)],
+        "decor_positions": {
+            str(row["item_key"]): {"scene": str(row["scene"]), "x": float(row["x"]), "y": float(row["y"])}
+            for row in positions
+        },
+    }
+
+
+def _miniapp_today() -> str:
+    return datetime.now(ZoneInfo("Asia/Yekaterinburg")).date().isoformat()
+
+
 @app.post("/api/miniapp/cat")
 async def miniapp_cat(request: Request) -> dict[str, object]:
     try:
@@ -155,9 +203,10 @@ async def miniapp_cat(request: Request) -> dict[str, object]:
             "SELECT COALESCE(SUM(message_count),0) FROM cat_days WHERE cat_id=?",
             (cat["cat_id"],),
         ).fetchone()[0])
-        inventory = db.execute(
-            "SELECT item_key,quantity FROM cat_items WHERE cat_id=? AND quantity>0 ORDER BY item_key",
-            (cat["cat_id"],),
+        inventory_state = _miniapp_inventory_state(db, int(cat["cat_id"]))
+        daily_actions = db.execute(
+            "SELECT action FROM miniapp_daily_actions WHERE chat_id=? AND user_id=? AND day=?",
+            (chat_id, user_id, _miniapp_today()),
         ).fetchall()
         return {
             "name": cat["name"],
@@ -173,10 +222,8 @@ async def miniapp_cat(request: Request) -> dict[str, object]:
             "tree_visible": social_game._tree_visible(db, int(cat["cat_id"])),
             "appearance_seed": int(cat["cat_id"]),
             "appearance_snapshot": _read_appearance_snapshot(cat["appearance_snapshot"]),
-            "inventory": [
-                {"item_key": str(item["item_key"]), "quantity": int(item["quantity"])}
-                for item in inventory
-            ],
+            **inventory_state,
+            "daily_actions": [str(row["action"]) for row in daily_actions],
             "greeting": greeting,
         }
     except HTTPException:
@@ -201,6 +248,8 @@ async def miniapp_inventory_action(request: Request) -> dict[str, object]:
         cat = game._current_cat(db, chat_id, user_id)
         if not cat:
             raise HTTPException(status_code=404, detail="В этой беседе у тебя пока нет котика.")
+        if int(cat["in_shelter"] or 0):
+            raise HTTPException(status_code=403, detail="Котик пока в приюте. Сначала забери его домой.")
         if action == "refill_feeder":
             message = social_game._refill_feeder(db, cat)
         elif action == "toggle_tree":
@@ -213,13 +262,80 @@ async def miniapp_inventory_action(request: Request) -> dict[str, object]:
             )
             db.commit()
             message = "Ёлочка теперь показывается рядом с котиком." if visible else "Ёлочка теперь скрыта."
+        elif action == "toggle_decor":
+            item_key = str(body.get("item_key", ""))
+            item = MINIAPP_SHOP_ITEMS.get(item_key)
+            if not item or item["category"] != "decor":
+                raise HTTPException(status_code=400, detail="Это украшение нельзя разместить здесь.")
+            owned = db.execute(
+                "SELECT quantity,is_active FROM cat_items WHERE cat_id=? AND item_key=?",
+                (cat["cat_id"], item_key),
+            ).fetchone()
+            if not owned or int(owned["quantity"]) < 1:
+                raise HTTPException(status_code=400, detail="Этого украшения пока нет в инвентаре.")
+            active = not bool(owned["is_active"])
+            db.execute(
+                "UPDATE cat_items SET is_active=? WHERE cat_id=? AND item_key=?",
+                (int(active), cat["cat_id"], item_key),
+            )
+            db.commit()
+            message = f"{item['name']} {'появился в игровом мире' if active else 'убран в инвентарь'}."
+        elif action == "position_decor":
+            item_key = str(body.get("item_key", ""))
+            item = MINIAPP_SHOP_ITEMS.get(item_key)
+            if not item or item["category"] != "decor":
+                raise HTTPException(status_code=400, detail="Это украшение нельзя разместить в игровом мире.")
+            if not social_game._item_count(db, int(cat["cat_id"]), item_key):
+                raise HTTPException(status_code=400, detail="Этого украшения пока нет в инвентаре.")
+            scene = str(body.get("scene", ""))
+            allowed_scenes = {"bed": {"home"}, "frog": {"home", "lawn"}, "berry_bush": {"lawn"}}
+            if scene not in allowed_scenes.get(item_key, set()):
+                raise HTTPException(status_code=400, detail="Выбери подходящее место для этого предмета.")
+            try:
+                x, y = float(body.get("x")), float(body.get("y"))
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail="Не удалось определить место для предмета.") from None
+            if not (8 <= x <= 92 and 10 <= y <= 88):
+                raise HTTPException(status_code=400, detail="Это место находится за пределами сцены.")
+            db.execute(
+                "INSERT INTO miniapp_decor_positions(cat_id,item_key,scene,x,y,updated_at) VALUES(?,?,?,?,?,?) "
+                "ON CONFLICT(cat_id,item_key) DO UPDATE SET scene=excluded.scene,x=excluded.x,y=excluded.y,updated_at=excluded.updated_at",
+                (cat["cat_id"], item_key, scene, x, y, int(time.time())),
+            )
+            db.execute(
+                "UPDATE cat_items SET is_active=1 WHERE cat_id=? AND item_key=?",
+                (cat["cat_id"], item_key),
+            )
+            db.commit()
+            message = f"{item['name']} поставлен в выбранное место."
+        elif action == "equip_cosmetic":
+            item_key = str(body.get("item_key", ""))
+            item = MINIAPP_SHOP_ITEMS.get(item_key)
+            if not item or item["category"] not in {"head", "face"}:
+                raise HTTPException(status_code=400, detail="Это украшение нельзя надеть на котика.")
+            owned = db.execute(
+                "SELECT quantity,is_active FROM cat_items WHERE cat_id=? AND item_key=?",
+                (cat["cat_id"], item_key),
+            ).fetchone()
+            if not owned or int(owned["quantity"]) < 1:
+                raise HTTPException(status_code=400, detail="Этого украшения пока нет в инвентаре.")
+            active = not bool(owned["is_active"])
+            if active:
+                siblings = [key for key, value in MINIAPP_SHOP_ITEMS.items() if value["category"] == item["category"]]
+                placeholders = ",".join("?" for _ in siblings)
+                db.execute(
+                    f"UPDATE cat_items SET is_active=0 WHERE cat_id=? AND item_key IN ({placeholders})",
+                    (cat["cat_id"], *siblings),
+                )
+            db.execute(
+                "UPDATE cat_items SET is_active=? WHERE cat_id=? AND item_key=?",
+                (int(active), cat["cat_id"], item_key),
+            )
+            db.commit()
+            message = f"{item['name']} {'надето на котика' if active else 'снято'}."
         else:
             raise HTTPException(status_code=400, detail="Неизвестное действие с предметом.")
         cat = game._current_cat(db, chat_id, user_id)
-        inventory = db.execute(
-            "SELECT item_key,quantity FROM cat_items WHERE cat_id=? AND quantity>0 ORDER BY item_key",
-            (cat["cat_id"],),
-        ).fetchall()
         return {
             "message": message,
             "fish": int(cat["fish"]),
@@ -227,11 +343,172 @@ async def miniapp_inventory_action(request: Request) -> dict[str, object]:
             "feeder_food": int(cat["feeder_food"]),
             "feeder_level": int(cat["feeder_level"]),
             "tree_visible": social_game._tree_visible(db, int(cat["cat_id"])),
-            "inventory": [
-                {"item_key": str(item["item_key"]), "quantity": int(item["quantity"])}
-                for item in inventory
-            ],
+            **_miniapp_inventory_state(db, int(cat["cat_id"])),
         }
+    finally:
+        db.close()
+
+
+@app.post("/api/miniapp/shop/buy")
+async def miniapp_shop_buy(request: Request) -> dict[str, object]:
+    body, user_id, chat_id = await _miniapp_payload(request)
+    item_key = str(body.get("item_key", ""))
+    item = MINIAPP_SHOP_ITEMS.get(item_key)
+    if not item:
+        raise HTTPException(status_code=400, detail="Такого предмета нет в лавке.")
+    db = _miniapp_db()
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        cat = game._current_cat(db, chat_id, user_id)
+        if not cat:
+            raise HTTPException(status_code=404, detail="В этой беседе у тебя пока нет котика.")
+        if int(cat["in_shelter"] or 0):
+            raise HTTPException(status_code=403, detail="Котик пока в приюте. Сначала забери его домой.")
+        owned = db.execute(
+            "SELECT quantity FROM cat_items WHERE cat_id=? AND item_key=?",
+            (cat["cat_id"], item_key),
+        ).fetchone()
+        if owned and int(owned["quantity"]) > 0:
+            raise HTTPException(status_code=409, detail="Этот предмет уже есть в инвентаре.")
+        cost = int(item["price"])
+        if int(cat["stones"]) < cost:
+            raise HTTPException(status_code=400, detail=f"Не хватает камушков. Нужно {cost}, у котика {cat['stones']}.")
+        if not game.change_stones(db, cat, -cost, "покупка декора Mini App", user_id, str(item["name"])):
+            raise HTTPException(status_code=400, detail="Не удалось списать камушки. Обнови экран и попробуй снова.")
+        initially_active = 1 if item["category"] == "decor" else 0
+        if item["category"] in {"head", "face"}:
+            equipped = db.execute(
+                "SELECT 1 FROM cat_items WHERE cat_id=? AND is_active=1 AND item_key IN (" +
+                ",".join("?" for key, value in MINIAPP_SHOP_ITEMS.items() if value["category"] == item["category"]) + ") LIMIT 1",
+                (cat["cat_id"], *[key for key, value in MINIAPP_SHOP_ITEMS.items() if value["category"] == item["category"]]),
+            ).fetchone()
+            initially_active = 0 if equipped else 1
+        db.execute(
+            "INSERT INTO cat_items(cat_id,item_key,quantity,is_active) VALUES(?,?,1,?) "
+            "ON CONFLICT(cat_id,item_key) DO UPDATE SET quantity=1,is_active=excluded.is_active",
+            (cat["cat_id"], item_key, initially_active),
+        )
+        db.commit()
+        cat = game._current_cat(db, chat_id, user_id)
+        return {
+            "message": f"Куплено: {item['name']} за {cost} камушков.",
+            "stones": int(cat["stones"]),
+            "tree_visible": social_game._tree_visible(db, int(cat["cat_id"])),
+            **_miniapp_inventory_state(db, int(cat["cat_id"])),
+        }
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@app.post("/api/miniapp/cat/action")
+async def miniapp_cat_action(request: Request) -> dict[str, object]:
+    body, user_id, chat_id = await _miniapp_payload(request)
+    action = str(body.get("action", ""))
+    if action not in MINIAPP_ACTIONS:
+        raise HTTPException(status_code=400, detail="Неизвестное действие с котиком.")
+    db = _miniapp_db()
+    try:
+        cat = game._current_cat(db, chat_id, user_id)
+        if not cat:
+            raise HTTPException(status_code=404, detail="В этой беседе у тебя пока нет котика.")
+        if int(cat["in_shelter"] or 0):
+            raise HTTPException(status_code=403, detail="Котик пока в приюте. Сначала забери его домой.")
+        today = _miniapp_today()
+        with db:
+            try:
+                db.execute(
+                    "INSERT INTO miniapp_daily_actions(chat_id,user_id,day,action,created_at) VALUES(?,?,?,?,?)",
+                    (chat_id, user_id, today, action, int(time.time())),
+                )
+            except sqlite3.IntegrityError:
+                raise HTTPException(status_code=409, detail="Это действие уже выполнено сегодня.") from None
+            if action == "pet":
+                db.execute(
+                    "UPDATE cats SET mood=MIN(?,mood+1) WHERE cat_id=?",
+                    (game.MAX_MOOD, cat["cat_id"]),
+                )
+        cat = game._current_cat(db, chat_id, user_id)
+        used = db.execute(
+            "SELECT action FROM miniapp_daily_actions WHERE chat_id=? AND user_id=? AND day=?",
+            (chat_id, user_id, today),
+        ).fetchall()
+        message = {
+            "pet": f"Ты погладил(а) {cat['name']}. Он довольно замурчал.",
+            "play": f"{cat['name']} немного поиграл и весело подпрыгнул.",
+            "call": f"Ты позвал(а) {cat['name']}. Котик сразу обернулся!",
+        }[action]
+        return {"message": message, "mood": int(cat["mood"]), "daily_actions": [str(row["action"]) for row in used]}
+    finally:
+        db.close()
+
+
+@app.post("/api/miniapp/npc/interact")
+async def miniapp_npc_interact(request: Request) -> dict[str, object]:
+    body, user_id, chat_id = await _miniapp_payload(request)
+    action = str(body.get("action", "talk"))
+    if action not in {"talk", "befriend"}:
+        raise HTTPException(status_code=400, detail="Неизвестное действие.")
+    db = _miniapp_db()
+    try:
+        cat = game._current_cat(db, chat_id, user_id)
+        if not cat:
+            raise HTTPException(status_code=404, detail="В этой беседе у тебя пока нет котика.")
+        if int(cat["in_shelter"] or 0):
+            raise HTTPException(status_code=403, detail="Котик пока в приюте. Сначала забери его домой.")
+        row = db.execute(
+            "SELECT story_stage,befriended FROM miniapp_npc_progress WHERE chat_id=? AND user_id=? AND npc_key=?",
+            (chat_id, user_id, MINIAPP_NPC_KEY),
+        ).fetchone()
+        if action == "befriend":
+            db.execute(
+                "INSERT INTO miniapp_npc_progress(chat_id,user_id,npc_key,story_stage,befriended,last_talk_day) "
+                "VALUES(?,?,?,2,1,?) ON CONFLICT(chat_id,user_id,npc_key) DO UPDATE SET "
+                "story_stage=MAX(story_stage,2),befriended=1,last_talk_day=excluded.last_talk_day",
+                (chat_id, user_id, MINIAPP_NPC_KEY, _miniapp_today()),
+            )
+            db.commit()
+            return {"title": "Барбарисик", "text": "Он рад знакомству и остаётся на лужайке. Пока дружба — это только история, без дополнительных бонусов.", "befriended": True, "view": "welcome"}
+
+        if not row:
+            db.execute(
+                "INSERT INTO miniapp_npc_progress(chat_id,user_id,npc_key,story_stage,befriended,last_talk_day) "
+                "VALUES(?,?,?,1,0,?)",
+                (chat_id, user_id, MINIAPP_NPC_KEY, _miniapp_today()),
+            )
+            db.commit()
+            return {"title": "Барбарисик", "text": "Сначала проверю все уголки. Потом выберу самый тёплый.", "befriended": False, "view": "first"}
+
+        befriended = bool(row["befriended"])
+        stage = int(row["story_stage"])
+        if befriended:
+            lines = [
+                "Я уже знаю эту лужайку наизусть. Но с другом здесь всё равно уютнее.",
+                "Сегодня нашёл самое солнечное место. Приходи посидеть рядом!",
+                "Я присмотрел за лужайкой, пока тебя не было.",
+                "Слышал, как поют птицы? Мне нравится наш тихий уголок.",
+            ]
+            text = random.choice(lines)
+            view = "friend"
+        elif action == "talk":
+            text = "Когда-то я прятался в старом сарае и боялся грозы. Однажды вышел наружу, нашёл эту лужайку и понял: здесь всегда найдётся тёплый уголок и кто-нибудь, кто рад встрече."
+            view = "story"
+            db.execute(
+                "UPDATE miniapp_npc_progress SET story_stage=2,last_talk_day=? WHERE chat_id=? AND user_id=? AND npc_key=?",
+                (_miniapp_today(), chat_id, user_id, MINIAPP_NPC_KEY),
+            )
+            db.commit()
+        else:
+            text = "Я пока привыкаю к новой лужайке. Спасибо, что заглядываешь!"
+            view = "welcome"
+        db.execute(
+            "UPDATE miniapp_npc_progress SET last_talk_day=? WHERE chat_id=? AND user_id=? AND npc_key=?",
+            (_miniapp_today(), chat_id, user_id, MINIAPP_NPC_KEY),
+        )
+        db.commit()
+        return {"title": "История Барбарисика" if view == "story" else "Барбарисик", "text": text, "befriended": befriended, "view": view}
     finally:
         db.close()
 
@@ -393,6 +670,10 @@ def _miniapp_cat_card(
     ).fetchone()
     username = str(owner["username"] or "") if owner else ""
     first_name = str(owner["first_name"] or "участник") if owner else "участник"
+    active_items = db.execute(
+        "SELECT item_key FROM cat_items WHERE cat_id=? AND quantity>0 AND is_active=1 ORDER BY item_key",
+        (cat["cat_id"],),
+    ).fetchall()
     card: dict[str, object] = {
         "user_id": int(user_id),
         "owner_name": first_name,
@@ -405,6 +686,7 @@ def _miniapp_cat_card(
         "max_mood": game.MAX_MOOD,
         "in_shelter": bool(cat["in_shelter"]),
         "tree_visible": social_game._tree_visible(db, int(cat["cat_id"])),
+        "active_items": [str(row["item_key"]) for row in active_items],
         "has_family": bool(social_game._active_marriage(db, chat_id, user_id)),
     }
     if include_appearance:

@@ -224,6 +224,32 @@ def setup_db(db: sqlite3.Connection) -> None:
             last_opened_day TEXT NOT NULL,
             PRIMARY KEY(chat_id,user_id)
         );
+        CREATE TABLE IF NOT EXISTS miniapp_daily_actions (
+            chat_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            day TEXT NOT NULL,
+            action TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY(chat_id,user_id,day,action)
+        );
+        CREATE TABLE IF NOT EXISTS miniapp_npc_progress (
+            chat_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            npc_key TEXT NOT NULL,
+            story_stage INTEGER NOT NULL DEFAULT 0,
+            befriended INTEGER NOT NULL DEFAULT 0,
+            last_talk_day TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY(chat_id,user_id,npc_key)
+        );
+        CREATE TABLE IF NOT EXISTS miniapp_decor_positions (
+            cat_id INTEGER NOT NULL,
+            item_key TEXT NOT NULL,
+            scene TEXT NOT NULL,
+            x REAL NOT NULL,
+            y REAL NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY(cat_id,item_key)
+        );
         CREATE TABLE IF NOT EXISTS ttt_games (
             game_id INTEGER PRIMARY KEY AUTOINCREMENT,
             chat_id INTEGER NOT NULL,
