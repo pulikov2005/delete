@@ -281,17 +281,36 @@ async def miniapp_inventory_action(request: Request) -> dict[str, object]:
             )
             db.commit()
             message = f"{item['name']} {'появился в игровом мире' if active else 'убран в инвентарь'}."
+        elif action == "position_cat":
+            scene = str(body.get("scene", ""))
+            if scene != "home":
+                raise HTTPException(status_code=400, detail="Котика можно перемещать только в домике.")
+            try:
+                x, y = float(body.get("x")), float(body.get("y"))
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail="Не удалось определить место для котика.") from None
+            if not (8 <= x <= 92 and 10 <= y <= 88):
+                raise HTTPException(status_code=400, detail="Это место находится за пределами комнаты.")
+            db.execute(
+                "INSERT INTO miniapp_decor_positions(cat_id,item_key,scene,x,y,updated_at) VALUES(?,?,?,?,?,?) "
+                "ON CONFLICT(cat_id,item_key) DO UPDATE SET scene='home',x=excluded.x,y=excluded.y,updated_at=excluded.updated_at",
+                (cat["cat_id"], "cat", "home", x, y, int(time.time())),
+            )
+            db.commit()
+            message = "Котик устроился на новом месте."
         elif action == "position_decor":
             item_key = str(body.get("item_key", ""))
             item = MINIAPP_SHOP_ITEMS.get(item_key)
-            if not item or item["category"] != "decor":
+            named_special = {"tree": "Ёлочка", "feeder": "Автокормушка"}
+            if item_key not in {"bed", "frog", "berry_bush", "tree", "feeder"} or (
+                item_key not in named_special and (not item or item["category"] != "decor")
+            ):
                 raise HTTPException(status_code=400, detail="Это украшение нельзя разместить в игровом мире.")
             if not social_game._item_count(db, int(cat["cat_id"]), item_key):
                 raise HTTPException(status_code=400, detail="Этого украшения пока нет в инвентаре.")
             scene = str(body.get("scene", ""))
-            allowed_scenes = {"bed": {"home", "lawn"}, "frog": {"home", "lawn"}, "berry_bush": {"home", "lawn"}}
-            if scene not in allowed_scenes.get(item_key, set()):
-                raise HTTPException(status_code=400, detail="Выбери подходящее место для этого предмета.")
+            if scene != "home":
+                raise HTTPException(status_code=400, detail="Этот предмет можно поставить только в домике котика.")
             try:
                 x, y = float(body.get("x")), float(body.get("y"))
             except (TypeError, ValueError):
@@ -308,7 +327,8 @@ async def miniapp_inventory_action(request: Request) -> dict[str, object]:
                 (cat["cat_id"], item_key),
             )
             db.commit()
-            message = f"{item['name']} поставлен в выбранное место."
+            item_name = item["name"] if item else named_special[item_key]
+            message = f"{item_name} поставлен в выбранное место дома."
         elif action == "equip_cosmetic":
             item_key = str(body.get("item_key", ""))
             item = MINIAPP_SHOP_ITEMS.get(item_key)
@@ -742,29 +762,8 @@ async def miniapp_lawn(request: Request) -> dict[str, object]:
                 (chat_id, user_id),
             )
             players = []
-        decor_rows = db.execute(
-            "SELECT c.user_id,c.name,i.item_key,p.scene,p.x,p.y FROM cats c "
-            "JOIN cat_items i ON i.cat_id=c.cat_id "
-            "LEFT JOIN miniapp_decor_positions p ON p.cat_id=c.cat_id AND p.item_key=i.item_key "
-            "WHERE c.chat_id=? AND c.cat_id=(SELECT MAX(c2.cat_id) FROM cats c2 "
-            "WHERE c2.chat_id=c.chat_id AND c2.user_id=c.user_id) "
-            "AND i.item_key IN ('bed','frog','berry_bush') AND i.quantity>0 AND i.is_active=1 "
-            "AND (p.scene='lawn' OR (p.scene IS NULL AND i.item_key='berry_bush'))",
-            (chat_id,),
-        ).fetchall()
-        decorations = []
-        for row in decor_rows:
-            user = int(row["user_id"])
-            seed = abs(user) or 1
-            decorations.append({
-                "user_id": user,
-                "cat_name": str(row["name"]),
-                "item_key": str(row["item_key"]),
-                "x": float(row["x"]) if row["x"] is not None else float(12 + (seed * 37) % 77),
-                "y": float(row["y"]) if row["y"] is not None else float(52 + (seed * 29) % 34),
-            })
         db.commit()
-        return {"players": players, "decorations": decorations, "updated_at": now}
+        return {"players": players, "decorations": [], "updated_at": now}
     finally:
         db.close()
 

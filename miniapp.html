@@ -140,6 +140,8 @@
     .paw { color:var(--accent); }
     .game-card { padding:10px; overflow:hidden; color:#f5e6c6; background:#332e27; border:2px solid #796147; border-radius:15px; box-shadow:0 12px 30px #22180f55; }
     .game-hud { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:5px 5px 10px; }
+    .game-hud-right { display:flex; align-items:center; gap:6px; }
+    .game-fullscreen { flex:0 0 auto; width:38px; height:38px; border:2px solid #7e6549; border-radius:8px; color:#ffe4a8; background:#463a2e; font:inherit; font-size:20px; }
     .game-hud small { color:#c7ae83; font-size:9px; letter-spacing:1.5px; }
     .game-cat-name { margin:2px 0; color:#ffe4a8; font-size:20px; }
     .game-mood { color:#e7a7a4; font-size:12px; }
@@ -148,7 +150,7 @@
     #game-canvas { display:block; width:100%; height:100%; image-rendering:pixelated; }
     .game-sprite { position:absolute; z-index:3; width:35%; max-width:160px; aspect-ratio:1.067; transform:translate(-50%,-50%); }
     .game-sprite .pixel-cat { display:block; width:100%; height:100%; object-fit:contain; filter:drop-shadow(2px 4px 0 #1e241c77); }
-    .game-cat-sprite { left:53%; top:72%; }
+    .game-cat-sprite { left:53%; top:72%; touch-action:none; cursor:grab; transition:transform .16s ease,filter .16s ease; }
     .game-scene[data-scene="lawn"] .game-cat-sprite { left:50%; top:81%; }
     .game-cat-sprite .pixel-cat { animation:cat-idle 3.2s ease-in-out infinite; transform-origin:50% 88%; }
     @keyframes cat-idle { 0%,100% { transform:translateY(0) scale(1); } 50% { transform:translateY(-3px) scale(1.015); } }
@@ -165,8 +167,6 @@
     @keyframes cat-call { to { transform:translate(-52%,-50%) rotate(-5deg); } }
     .scene-travel { position:absolute; z-index:5; left:50%; bottom:5%; transform:translateX(-50%); padding:10px 18px; border:2px solid #e6cc98; border-radius:8px; color:#3e3024; background:#fff0cd; box-shadow:2px 3px 0 #44342388; font:inherit; font-weight:800; white-space:nowrap; }
     .scene-travel:active { transform:translate(-50%,2px); }
-    .game-tree { position:absolute; z-index:2; right:6%; bottom:22%; display:block; width:clamp(50px,17vw,82px); }
-    .game-tree svg { display:block; width:100%; height:auto; max-width:none; filter:drop-shadow(2px 3px 0 #1e241c77); }
     .npc-sprite { left:55%; top:28%; width:27%; max-width:124px; padding:0; border:0; color:inherit; background:transparent; }
     .npc-sprite .pixel-cat { animation:npc-idle 1.8s steps(2,end) infinite; }
     .npc-sprite .sprite-label { display:block; margin-top:-1px; color:#fff1ce; font-size:9px; text-shadow:1px 1px #34291e; }
@@ -180,7 +180,7 @@
     .other-player span { display:block; max-width:100%; margin-top:-1px; overflow:hidden; padding:2px 5px; border:1px solid #d9c9a1; border-radius:5px; color:#fff1ce; background:#342d27d9; font-size:9px; text-overflow:ellipsis; white-space:nowrap; }
     .game-bubble { position:absolute; z-index:5; top:10px; left:10px; right:10px; padding:9px 12px; border:2px solid #d8bd8b; border-radius:8px; color:#3e3024; background:#fff0cd; box-shadow:2px 3px 0 #44342388; font-size:13px; line-height:1.35; }
     .game-dialog { position:absolute; z-index:8; inset:0; display:flex; align-items:flex-end; padding:12px; background:#1b1814a8; }
-    .game-dialog.hidden,.game-tree.hidden { display:none; }
+    .game-dialog.hidden { display:none; }
     .game-dialog-card { width:100%; padding:13px; border:3px solid #bd9868; border-radius:8px; color:#f7ecd5; background:#3d342d; box-shadow:3px 4px 0 #211a14; }
     .game-dialog-card h3 { margin:0 0 7px; color:#f7c78f; font-size:16px; }
     .game-dialog-card p { margin:0 0 12px; font-size:13px; line-height:1.45; }
@@ -203,7 +203,7 @@
     .game-shop-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
     .game-shop-item { min-width:0; padding:10px 6px; border:2px solid #76634d; border-radius:8px; background:#5a4c3e; text-align:center; }
     .game-shop-icon { display:flex; align-items:center; justify-content:center; min-height:48px; font-size:27px; }
-    .game-shop-icon svg { width:68px; height:50px; margin:0 auto; overflow:visible; }
+    .game-shop-icon svg { width:78px; height:60px; margin:0 auto; overflow:visible; }
     .game-shop-item strong,.game-shop-item small { display:block; overflow-wrap:anywhere; }
     .game-shop-item strong { margin:5px 0; font-size:12px; }
     .game-shop-item small { color:#d4c1a0; font-size:10px; }
@@ -214,10 +214,14 @@
     .game-item-action:disabled { opacity:.5; }
     .game-inventory-empty { padding:18px 8px; border:2px dashed #76634d; border-radius:8px; color:#d3c09d; text-align:center; font-size:12px; }
     .scene-decor-layer { position:absolute; z-index:2; inset:0; pointer-events:none; }
-    .scene-decor { position:absolute; display:block; transform:translate(-50%,-50%); filter:drop-shadow(2px 3px 0 #1e241c77); }
-    .scene-decor.bed { width:clamp(118px,38vw,180px); }
-    .scene-decor.frog { width:clamp(56px,17vw,80px); }
-    .scene-decor.berry_bush { width:clamp(78px,25vw,120px); }
+    .scene-decor { position:absolute; display:block; transform:translate(-50%,-50%); filter:drop-shadow(2px 3px 0 #1e241c77); pointer-events:auto; touch-action:none; cursor:grab; transition:transform .16s ease,filter .16s ease; }
+    .scene-decor.is-lifted { z-index:8; transform:translate(-50%,-62%) scale(1.13) rotate(-3deg); filter:drop-shadow(5px 13px 5px #1e241c66); }
+    .game-cat-sprite.is-lifted { z-index:8; transform:translate(-50%,-62%) scale(1.1) rotate(-4deg); filter:drop-shadow(5px 13px 5px #1e241c66); }
+    .scene-decor.bed { width:clamp(150px,48vw,230px); }
+    .scene-decor.frog { width:clamp(76px,23vw,112px); }
+    .scene-decor.berry_bush { width:clamp(100px,32vw,156px); }
+    .scene-decor.tree { width:clamp(76px,24vw,124px); }
+    .scene-decor.feeder { width:clamp(72px,22vw,112px); }
     .scene-decor svg { display:block; width:100%; height:auto; max-width:none; }
     .wearable-icon { display:block; width:100%; height:100%; overflow:visible; }
     .game-scene.placing-decor { outline:3px dashed #ffe3a3; outline-offset:-7px; }
@@ -227,6 +231,26 @@
     .cat-actions button:disabled { opacity:.5; }
     .panel-notice { margin:0 0 9px; padding:9px; border-radius:6px; color:#f5e6c6; background:#66513a; font-size:12px; line-height:1.4; }
     .home-legacy { display:none; }
+    body.is-game-fullscreen { height:100dvh; min-height:100dvh; overflow:hidden; padding:0; }
+    body.is-game-fullscreen > main { width:100%; max-width:none; height:100dvh; margin:0; }
+    body.is-game-fullscreen > main > .topline,
+    body.is-game-fullscreen > main > h1,
+    body.is-game-fullscreen > main > .subtitle { display:none; }
+    body.is-game-fullscreen #profile.game-card { display:flex; flex-direction:column; gap:0; width:100%; height:100dvh; min-height:0; margin:0; padding:max(8px,env(safe-area-inset-top)) 10px max(8px,env(safe-area-inset-bottom)); border:0; border-radius:0; box-shadow:none; }
+    body.is-game-fullscreen #profile.game-card.hidden { display:none; }
+    body.is-game-fullscreen .game-hud { flex:0 0 auto; padding:2px 2px 7px; }
+    body.is-game-fullscreen .game-scene { flex:1 1 auto; height:auto; min-height:190px; }
+    body.is-game-fullscreen .cat-actions { flex:0 0 auto; }
+    body.is-game-fullscreen .game-panel { flex:0 1 auto; max-height:27dvh; overflow:auto; }
+    body.is-game-fullscreen .game-nav { flex:0 0 auto; }
+    body.is-game-fullscreen .game-shortcuts { flex:0 0 auto; }
+    body.is-game-fullscreen #services-view,
+    body.is-game-fullscreen #piano-view { height:100dvh; overflow:auto; }
+    @media (max-height:600px) {
+      body.is-game-fullscreen .game-panel { max-height:21dvh; }
+      body.is-game-fullscreen .cat-actions { margin-top:4px; }
+      body.is-game-fullscreen .game-nav,body.is-game-fullscreen .game-shortcuts { margin-top:4px; }
+    }
     @media (prefers-reduced-motion: no-preference) {
       .cat { transform-origin:160px 180px; animation: breathe 3.4s ease-in-out infinite; }
       @keyframes breathe { 0%,100% { transform:translateY(0) scale(1); } 50% { transform:translateY(-2px) scale(1.008); } }
@@ -243,19 +267,12 @@
     <section id="profile" class="card game-card hidden">
       <header class="game-hud">
         <div><small>ДОМИК КОТИКА</small><h2 id="cat-name" class="game-cat-name"></h2><span class="game-mood">💗 <b id="cat-mood"></b></span></div>
-        <div class="game-wallet"><span>🪨 <b id="cat-stones"></b></span><span>🐟 <b id="cat-fish"></b></span></div>
+        <div class="game-hud-right"><div class="game-wallet"><span>🪨 <b id="cat-stones"></b></span><span>🐟 <b id="cat-fish"></b></span></div><button id="game-fullscreen" class="game-fullscreen" type="button" aria-label="На весь экран" title="На весь экран">⛶</button></div>
       </header>
       <div class="game-scene" id="game-scene" data-scene="home">
         <canvas id="game-canvas" width="320" height="560" aria-label="Пиксельный мир котика"></canvas>
         <div id="welcome-bubble" class="game-bubble hidden"></div>
-        <div id="game-cat" class="game-sprite game-cat-sprite" aria-label="Твой котик"></div>
-        <div id="game-tree" class="game-tree hidden" aria-label="Ёлочка котика"><svg viewBox="0 0 96 128" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
-          <ellipse cx="48" cy="120" rx="37" ry="5" fill="#30251d55"/><path d="M41 100h14v18H41z" fill="#855536" stroke="#51382d" stroke-width="3"/>
-          <path d="M44 21h8v8h8v9h8v9h8v9h8v11h8v11H12V76h8V65h8V56h8v-9h8v-9h8v-9h-8z" fill="#2f6847" stroke="#214b38" stroke-width="4" stroke-linejoin="miter"/>
-          <path d="M36 50h24v7H36zm-13 22h50v7H23z" fill="#478352"/><path d="M47 6h5v8h8v5h-7v7h-7v-7h-7v-5h8z" fill="#f2cf71" stroke="#8c6637" stroke-width="2"/>
-          <path d="M37 48h7v7h-7zm24 8h7v7h-7zM29 70h7v7h-7zm34 8h7v7h-7zM46 91h7v7h-7z" fill="#e36f68"/>
-          <path d="M43 69h10v10H43zM40 101h16v16H40z" fill="#c9694e" stroke="#7b4335" stroke-width="2"/><path d="M47 103h3v12h-3zm-5 5h13v3H42z" fill="#f1d48b"/>
-        </svg></div>
+        <div id="game-cat" class="game-sprite game-cat-sprite" aria-label="Твой котик" title="Трижды коснись, чтобы поднять и переместить"></div>
         <div id="scene-decor-layer" class="scene-decor-layer"></div>
         <button id="scene-travel" class="scene-travel" type="button">🌿 Выйти на лужайку</button>
         <button id="barbarisik" class="game-sprite npc-sprite hidden" type="button" aria-label="Барбарисик"></button>
@@ -349,12 +366,42 @@
     let socialData = null;
     let friendsBackAction = "marriage-create";
     let friendsBackText = "← Котоуслуги";
+    function syncFullscreenLayout(fullscreen = Boolean(tg && tg.isFullscreen)) {
+      document.body.classList.toggle("is-game-fullscreen",fullscreen);
+      const button = document.getElementById("game-fullscreen");
+      if (button) {
+        button.textContent = fullscreen ? "↙" : "⛶";
+        button.title = fullscreen ? "Обычный режим" : "На весь экран";
+        button.setAttribute("aria-label",button.title);
+      }
+    }
+    function requestGameFullscreen() {
+      if (!tg) return;
+      syncFullscreenLayout(true);
+      tg.expand();
+      if (typeof tg.requestFullscreen === "function") {
+        try { Promise.resolve(tg.requestFullscreen()).catch(() => tg.expand()); }
+        catch (_) { tg.expand(); }
+      }
+    }
     if (tg) {
       tg.ready();
       tg.expand();
       if (tg.setHeaderColor) tg.setHeaderColor("secondary_bg_color");
       if (tg.setBackgroundColor) tg.setBackgroundColor("bg_color");
+      if (tg.onEvent) {
+        tg.onEvent("fullscreenChanged", () => syncFullscreenLayout(Boolean(tg.isFullscreen)));
+        tg.onEvent("fullscreenFailed", () => { tg.expand(); syncFullscreenLayout(true); });
+      }
     }
+    document.getElementById("game-fullscreen").addEventListener("click", () => {
+      if (document.body.classList.contains("is-game-fullscreen")) {
+        if (tg && typeof tg.exitFullscreen === "function") {
+          try { tg.exitFullscreen(); } catch (_) {}
+        }
+        syncFullscreenLayout(false);
+      } else requestGameFullscreen();
+    });
 
     function rngFor(seed) {
       let x = (Number(seed) >>> 0) || 1;
@@ -468,7 +515,7 @@
       };
     }
     function renderCatScene(cat, art = renderCat(cat)) {
-      const catSvg = catSvgWithWearables(cat, art.svg);
+      const catSvg = catSvgWithWearables(cat, art);
       if (!cat.tree_visible) return catSvg;
       const tree = `<svg class="tree-art" viewBox="0 0 100 180" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ёлочка рядом с котиком">
         <ellipse cx="50" cy="169" rx="39" ry="6" fill="#684d3920"/>
@@ -546,17 +593,24 @@
     let currentLawnPlayers = [];
     let currentLawnDecorations = [];
     let placingItem = null;
+    let moveTarget = null;
+    let moveDragging = false;
+    let movePointerId = null;
+    let moveTapState = {key:"",count:0,time:0};
     let greetingTimer = null;
     let shopCategory = "decor";
     const gameCanvas = document.getElementById("game-canvas");
     const gameContext = gameCanvas.getContext("2d");
     const gameScene = document.getElementById("game-scene");
     const gamePanel = document.getElementById("game-panel");
+    window.setInterval(() => {
+      if (["home","inventory"].includes(currentGameTab)) drawPixelScene(currentGameTab);
+    }, 60000);
     const gameCatalog = {
       decor: [
         {key:"bed", name:"Лежанка", icon:"🛏️", price:15, detail:"Уютное место для котика."},
         {key:"frog", name:"Лягушка", icon:"🐸", price:10, detail:"Маленькая зелёная соседка."},
-        {key:"berry_bush", name:"Ягодный куст", icon:"🫐", price:12, detail:"Украшение для лужайки."}
+        {key:"berry_bush", name:"Ягодный куст", icon:"🫐", price:12, detail:"Украшение для домика котика."}
       ],
       head: [
         {key:"witch_hat", name:"Шляпа мага", icon:"🧙", price:20, detail:"Украшение на голову."},
@@ -575,7 +629,7 @@
         {key:"glasses", name:"Очки", icon:"👓", price:5, detail:"Украшение на мордочку."}
       ],
     };
-    const catalogTabs = [["decor", "Дом и лужайка"], ["head", "Голова"], ["face", "Лицо"]];
+    const catalogTabs = [["decor", "Для дома"], ["head", "Голова"], ["face", "Лицо"]];
 
     const ITEM_ART = {
       bed: `<svg viewBox="0 0 128 88" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" shape-rendering="crispEdges">
@@ -618,17 +672,39 @@
 
     function wearableMarkup(itemKey) {
       if (["bed", "frog", "berry_bush", "tree", "feeder"].includes(itemKey)) return "";
-      return ITEM_ART[itemKey] || "";
+      const art = ITEM_ART[itemKey] || "";
+      const transforms = {
+        witch_hat:"translate(160 112) scale(1.17) translate(-160 -112)",
+        cowboy_hat:"translate(160 110) scale(1.14) translate(-160 -110)",
+        flower_crown:"translate(160 105) scale(1.28) translate(-160 -105)",
+        ear_bow:"translate(160 96) scale(1.2) translate(-160 -96)",
+        antlers:"translate(160 91) scale(1.22) translate(-160 -91)",
+        elf_hat:"translate(160 106) scale(1.22) translate(-160 -106)",
+        halo:"translate(160 65) scale(1.23) translate(-160 -65)",
+        knit_hat:"translate(160 104) scale(1.34) translate(-160 -104)",
+        party_hat:"translate(160 108) scale(1.18) translate(-160 -108)",
+        santa_hat:"translate(160 108) scale(1.18) translate(-160 -108)",
+        sunglasses:"translate(160 157) scale(1.12) translate(-160 -157)",
+        glasses:"translate(160 157) scale(1.12) translate(-160 -157)"
+      };
+      return art && transforms[itemKey] ? "<g transform=\"" + transforms[itemKey] + "\">" + art + "</g>" : art;
     }
-    function catSvgWithWearables(cat, svg = renderCat(cat).svg) {
+    function catSvgWithWearables(cat, catArt = renderCat(cat)) {
+      const svg = typeof catArt === "string" ? catArt : catArt.svg;
       const art = [...new Set(cat.active_items || [])].map(wearableMarkup).filter(Boolean).join("");
-      return art ? svg.replace("</svg>", `<g class="cat-wearables">${art}</g></svg>`) : svg;
+      if (!art) return svg;
+      const headScale = Number(svg.match(/translate\(160 145\) scale\(([0-9.]+)/)?.[1] || 1);
+      const overlay = `<g transform="translate(160 145) scale(${headScale}) translate(-160 -145)"><g class="cat-wearables">${art}</g></g>`;
+      const closingGroup = svg.lastIndexOf("</g>");
+      return closingGroup >= 0
+        ? svg.slice(0,closingGroup) + overlay + svg.slice(closingGroup)
+        : svg.replace("</svg>",overlay + "</svg>");
     }
     function decorationMarkup(key) { return ITEM_ART[key] || ""; }
     function itemIconMarkup(item) {
       if (["bed", "frog", "berry_bush", "tree", "feeder"].includes(item.key)) return ITEM_ART[item.key] || item.icon;
       if (ITEM_ART[item.key]) {
-        const viewBox = ["sunglasses", "glasses"].includes(item.key) ? "112 136 96 48" : "104 46 112 78";
+        const viewBox = ["sunglasses", "glasses"].includes(item.key) ? "104 133 112 55" : "92 32 136 100";
         return `<svg class="wearable-icon" viewBox="${viewBox}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${wearableMarkup(item.key)}</svg>`;
       }
       return item.icon;
@@ -637,6 +713,39 @@
     function pixelRect(ctx, x, y, width, height, color) {
       ctx.fillStyle = color;
       ctx.fillRect(Math.round(x), Math.round(y), Math.round(width), Math.round(height));
+    }
+
+    function drawWindowView(ctx) {
+      const hour = Number(new Intl.DateTimeFormat("en-US", {
+        timeZone:"Asia/Yekaterinburg",hour:"numeric",hourCycle:"h23"
+      }).format(new Date()));
+      const night = hour < 6 || hour >= 21;
+      const dawn = hour >= 6 && hour < 9;
+      const dusk = hour >= 18 && hour < 21;
+      const sky = night ? "#18243d" : dawn ? "#e5aa83" : dusk ? "#d98471" : "#94c6d0";
+      pixelRect(ctx,31,56,82,72,sky);
+      if (night) {
+        pixelRect(ctx,44,66,3,3,"#fff1c1"); pixelRect(ctx,88,73,3,3,"#fff1c1");
+        pixelRect(ctx,74,60,2,2,"#dceaff"); pixelRect(ctx,56,88,2,2,"#dceaff");
+        pixelRect(ctx,91,94,14,14,"#d8dcdd"); pixelRect(ctx,94,91,11,20,"#d8dcdd");
+        pixelRect(ctx,96,95,2,2,"#aeb8c9");
+      } else {
+        const sunColor = dawn || dusk ? "#ffdc91" : "#ffe9a8";
+        const sunX = dawn ? 40 : dusk ? 91 : 84;
+        const sunY = dawn ? 82 : dusk ? 83 : 67;
+        pixelRect(ctx,sunX,sunY,9,9,sunColor); pixelRect(ctx,sunX+2,sunY-2,5,13,sunColor);
+        pixelRect(ctx,35,69,17,4,"#fff4e2"); pixelRect(ctx,40,65,11,4,"#fff4e2");
+        pixelRect(ctx,72,79,22,4,"#fff4e2"); pixelRect(ctx,78,75,12,4,"#fff4e2");
+      }
+      const farHill = night ? "#34475b" : dawn || dusk ? "#8f9b72" : "#77a277";
+      const nearHill = night ? "#26394a" : dawn || dusk ? "#718760" : "#668b5d";
+      pixelRect(ctx,31,99,82,12,farHill);
+      pixelRect(ctx,37,93,26,8,farHill); pixelRect(ctx,73,92,31,9,farHill);
+      pixelRect(ctx,31,108,82,20,nearHill);
+      pixelRect(ctx,38,103,30,9,nearHill); pixelRect(ctx,70,100,35,11,nearHill);
+      if (night) {
+        pixelRect(ctx,54,112,4,3,"#f0d978"); pixelRect(ctx,88,117,3,2,"#e8d084");
+      }
     }
 
     function drawPixelScene(scene) {
@@ -689,8 +798,7 @@
         pixelRect(ctx,0,0,320,560,"#795b43");
         pixelRect(ctx,0,0,320,298,"#8b694c");
         for(let y=24;y<282;y+=36){ pixelRect(ctx,0,y,320,2,"#75563f"); for(let x=24;x<320;x+=72) pixelRect(ctx,x,y,2,36,"#7c5c43"); }
-        pixelRect(ctx,23,48,98,90,"#614c3a"); pixelRect(ctx,31,56,82,72,"#94c6d0");
-        pixelRect(ctx,37,96,24,32,"#9eb881"); pixelRect(ctx,61,83,44,45,"#77a277");
+        pixelRect(ctx,23,48,98,90,"#614c3a"); drawWindowView(ctx);
         pixelRect(ctx,67,54,4,74,"#f1d8a4"); pixelRect(ctx,31,90,82,4,"#f1d8a4");
         pixelRect(ctx,16,45,11,101,"#aa7850"); pixelRect(ctx,117,45,11,101,"#aa7850");
         pixelRect(ctx,250,74,45,94,"#634833"); pixelRect(ctx,258,81,29,79,"#9b6841");
@@ -736,34 +844,129 @@
       layer.replaceChildren();
       const visibleScene = currentGameTab === "inventory" ? "home" : currentGameTab;
       const placements = {
-        bed: {label:"Лежанка", scene:"home", x:24, y:80},
-        frog: {label:"Лягушка", scene:"home", x:80, y:69},
-        berry_bush: {label:"Ягодный куст", scene:"lawn", x:80, y:68},
+        bed: {label:"Лежанка", x:24, y:80},
+        frog: {label:"Лягушка", x:80, y:69},
+        berry_bush: {label:"Ягодный куст", x:80, y:68},
+        tree: {label:"Ёлочка", x:84, y:68},
+        feeder: {label:"Автокормушка", x:88, y:84},
       };
       const renderItem = (key, x, y, label) => {
         const decor = document.createElement("span");
-        decor.className = `scene-decor ${key}`;
-        decor.style.left = `${x}%`;
-        decor.style.top = `${y}%`;
+        decor.className = "scene-decor " + key;
+        decor.style.left = String(x) + "%";
+        decor.style.top = String(y) + "%";
         decor.innerHTML = decorationMarkup(key);
         decor.setAttribute("aria-label", label);
+        decor.title = "Трижды коснись, чтобы поднять и переместить";
         layer.append(decor);
       };
-      if (visibleScene === "lawn") {
-        currentLawnDecorations.forEach(item => {
-          const label = `${placements[item.item_key]?.label || "Предмет"} котика ${item.cat_name}`;
-          renderItem(item.item_key, item.x, item.y, label);
-        });
-        return;
-      }
+      if (visibleScene !== "home") return;
       const active = new Set(currentCatData?.active_items || []);
+      const owned = new Set((currentCatData?.inventory || []).map(item => item.item_key));
       const positions = currentCatData?.decor_positions || {};
       for (const [key, item] of Object.entries(placements)) {
         const saved = positions[key];
-        if (!active.has(key) || (saved?.scene || item.scene) !== visibleScene) continue;
-        renderItem(key, saved?.x ?? item.x, saved?.y ?? item.y, `${item.label} твоего котика`);
+        const available = key === "tree" ? Boolean(currentCatData?.tree_visible)
+          : key === "feeder" ? owned.has("feeder") : active.has(key);
+        if (!available) continue;
+        renderItem(key, saved?.x ?? item.x, saved?.y ?? item.y, item.label + " твоего котика");
       }
     }
+
+    function sceneCoordinates(event) {
+      const bounds = gameScene.getBoundingClientRect();
+      return {
+        x:Math.max(8,Math.min(92,((event.clientX-bounds.left)/bounds.width)*100)),
+        y:Math.max(10,Math.min(88,((event.clientY-bounds.top)/bounds.height)*100))
+      };
+    }
+
+    async function saveMovedObject() {
+      if (!moveTarget) return;
+      const target = moveTarget;
+      const point = sceneCoordinates({clientX:moveTarget.lastX,clientY:moveTarget.lastY});
+      const bubble = document.getElementById("welcome-bubble");
+      if (greetingTimer !== null) {
+        window.clearTimeout(greetingTimer);
+        greetingTimer = null;
+      }
+      try {
+        const action = target.key === "cat" ? "position_cat" : "position_decor";
+        const result = await apiPost("inventory/action", {
+          action,item_key:target.key,scene:"home",x:point.x,y:point.y
+        });
+        Object.assign(currentCatData, result);
+        bubble.textContent = target.key === "cat" ? "Котик устроился на новом месте." : result.message;
+      } catch (error) {
+        bubble.textContent = error.message || "Не получилось переместить предмет.";
+      }
+      target.element.classList.remove("is-lifted");
+      moveTarget = null;
+      moveDragging = false;
+      movePointerId = null;
+      document.getElementById("game-scene").classList.remove("placing-decor");
+      bubble.classList.remove("hidden");
+    }
+
+    gameScene.addEventListener("pointerdown", event => {
+      if (event.target.closest("button,#game-dialog")) return;
+      if (placingItem || !["home","inventory"].includes(currentGameTab)) return;
+      if (moveTarget) {
+        if (Date.now() - moveTarget.selectedAt < 250) return;
+        moveDragging = true;
+        movePointerId = event.pointerId;
+        moveTarget.lastX = event.clientX;
+        moveTarget.lastY = event.clientY;
+        gameScene.setPointerCapture(event.pointerId);
+        event.preventDefault();
+        return;
+      }
+      const element = event.target.closest("#game-cat,.scene-decor");
+      if (!element) return;
+      const key = element.id === "game-cat"
+        ? "cat"
+        : ["bed","frog","berry_bush","tree","feeder"].find(item => element.classList.contains(item));
+      if (!key) return;
+      event.preventDefault();
+      const now = Date.now();
+      moveTapState = moveTapState.key === key && now - moveTapState.time < 1200
+        ? {key,count:moveTapState.count+1,time:now}
+        : {key,count:1,time:now};
+      if (moveTapState.count >= 3) {
+        moveTarget = {key,element,selectedAt:now,lastX:event.clientX,lastY:event.clientY};
+        element.classList.add("is-lifted");
+        const bubble = document.getElementById("welcome-bubble");
+        if (greetingTimer !== null) {
+          window.clearTimeout(greetingTimer);
+          greetingTimer = null;
+        }
+        bubble.textContent = "Предмет поднят. Коснись места в комнате и перетащи его туда.";
+        bubble.classList.remove("hidden");
+        moveTapState = {key:"",count:0,time:0};
+      }
+    });
+
+    gameScene.addEventListener("pointermove", event => {
+      if (!moveTarget || !moveDragging || event.pointerId !== movePointerId) return;
+      const point = sceneCoordinates(event);
+      moveTarget.element.style.left = point.x + "%";
+      moveTarget.element.style.top = point.y + "%";
+      moveTarget.lastX = event.clientX;
+      moveTarget.lastY = event.clientY;
+      event.preventDefault();
+    });
+
+    gameScene.addEventListener("pointerup", event => {
+      if (!moveTarget || !moveDragging || event.pointerId !== movePointerId) return;
+      moveTarget.lastX = event.clientX;
+      moveTarget.lastY = event.clientY;
+      saveMovedObject();
+    });
+    gameScene.addEventListener("pointercancel", event => {
+      if (event.pointerId !== movePointerId) return;
+      moveDragging = false;
+      movePointerId = null;
+    });
 
     function showGameDialog(title, text, buttons) {
       document.getElementById("game-dialog-title").textContent = title;
@@ -824,14 +1027,14 @@
         const action = category === "decor" ? "toggle_decor" : "equip_cosmetic";
         const label = action === "toggle_decor" ? (isActive ? "Убрать" : "Поставить") : (isActive ? "Снять" : "Надеть");
         const controls = action === "toggle_decor"
-          ? `<button class="game-item-action" type="button" data-item-action="${action}" data-item-key="${item.item_key}">${label}</button><div class="game-item-actions"><button class="game-item-action" type="button" data-place-item="${item.item_key}" data-place-scene="home">🏠 Дом</button><button class="game-item-action" type="button" data-place-item="${item.item_key}" data-place-scene="lawn">🌿 Общая лужайка</button></div>`
+          ? `<button class="game-item-action" type="button" data-item-action="${action}" data-item-key="${item.item_key}">${label}</button><button class="game-item-action" type="button" data-place-item="${item.item_key}" data-place-scene="home">🏠 Поставить или переместить дома</button>`
           : `<button class="game-item-action" type="button" data-item-action="${action}" data-item-key="${item.item_key}">${label}</button>`;
         return `<article class="game-shop-item"><span class="game-shop-icon">${itemIconMarkup(product)}</span><strong>${product.name}</strong><small>${Number(item.quantity)>1 ? `В инвентаре: ${Number(item.quantity)}` : "Декоративный предмет"}</small>${controls}</article>`;
       }).join("");
       const feeder = inventory.some(item => item.item_key === "feeder" && Number(item.quantity)>0)
-        ? `<article class="game-shop-item"><span class="game-shop-icon">${itemIconMarkup({key:"feeder",icon:"🤖"})}</span><strong>Автокормушка · уровень ${Number(currentCatData.feeder_level || 1)}</strong><small>Запас: ${Number(currentCatData.feeder_food || 0)}/${[0,3,10,30][Number(currentCatData.feeder_level || 1)] || 3} рыбок</small><button class="game-item-action" type="button" data-item-action="refill_feeder">🐟 Пополнить рыбками</button></article>` : "";
+        ? `<article class="game-shop-item"><span class="game-shop-icon">${itemIconMarkup({key:"feeder",icon:"🤖"})}</span><strong>Автокормушка · уровень ${Number(currentCatData.feeder_level || 1)}</strong><small>Запас: ${Number(currentCatData.feeder_food || 0)}/${[0,3,10,30][Number(currentCatData.feeder_level || 1)] || 3} рыбок</small><button class="game-item-action" type="button" data-item-action="refill_feeder">🐟 Пополнить рыбками</button><button class="game-item-action" type="button" data-place-item="feeder" data-place-scene="home">🏠 Поставить или переместить дома</button></article>` : "";
       const tree = inventory.some(item => item.item_key === "tree" && Number(item.quantity)>0)
-        ? `<article class="game-shop-item"><span class="game-shop-icon">${itemIconMarkup({key:"tree",icon:"🎄"})}</span><strong>Ёлочка</strong><small>${currentCatData.tree_visible ? "Показывается рядом с котиком" : "Скрыта"}</small><button class="game-item-action" type="button" data-item-action="toggle_tree">${currentCatData.tree_visible ? "🙈 Скрыть" : "✨ Показать"}</button></article>` : "";
+        ? `<article class="game-shop-item"><span class="game-shop-icon">${itemIconMarkup({key:"tree",icon:"🎄"})}</span><strong>Ёлочка</strong><small>${currentCatData.tree_visible ? "Показывается в домике" : "Скрыта"}</small><button class="game-item-action" type="button" data-item-action="toggle_tree">${currentCatData.tree_visible ? "🙈 Скрыть" : "✨ Показать"}</button><button class="game-item-action" type="button" data-place-item="tree" data-place-scene="home">🏠 Поставить или переместить дома</button></article>` : "";
       const cards = `${feeder}${tree}${items}`;
       gamePanel.innerHTML = `<h3>🎒 Инвентарь</h3><p>Камушки: 🪨 ${Number(currentCatData.stones || 0)} · Рыбки: 🐟 ${Number(currentCatData.fish || 0)}/12</p>${cards ? `<div class="game-shop-grid">${cards}</div>` : `<div class="game-inventory-empty">Пока здесь пусто. Декор появится после покупок в лавке.</div>`}`;
     }
@@ -886,6 +1089,12 @@
     function setGameTab(tab) {
       const previousTab = currentGameTab;
       document.getElementById("welcome-bubble").classList.add("hidden");
+      if (moveTarget && !["home","inventory"].includes(tab)) {
+        moveTarget.element.classList.remove("is-lifted");
+        moveTarget = null;
+        moveDragging = false;
+        movePointerId = null;
+      }
       if (placingItem && tab !== currentGameTab) {
         placingItem = null;
         gameScene.classList.remove("placing-decor");
@@ -897,13 +1106,21 @@
       }
       document.querySelectorAll("[data-game-tab]").forEach(button => button.classList.toggle("active",button.dataset.gameTab===tab));
       gameScene.dataset.scene = tab;
+      const catPosition = ["home","inventory"].includes(tab) ? currentCatData?.decor_positions?.cat : null;
+      const catSprite = document.getElementById("game-cat");
+      if (catPosition) {
+        catSprite.style.left = catPosition.x + "%";
+        catSprite.style.top = catPosition.y + "%";
+      } else {
+        catSprite.style.removeProperty("left");
+        catSprite.style.removeProperty("top");
+      }
       drawPixelScene(tab);
       renderSceneDecor();
       renderCatActions();
       const travelButton = document.getElementById("scene-travel");
       travelButton.classList.toggle("hidden",tab!=="home");
       document.getElementById("game-cat").classList.toggle("hidden",tab==="shop");
-      document.getElementById("game-tree").classList.toggle("hidden",!currentCatData?.tree_visible || !["home","inventory"].includes(tab));
       document.getElementById("barbarisik").classList.toggle("hidden",tab!=="lawn");
       document.getElementById("game-dialog").classList.add("hidden");
       gamePanel.classList.toggle("hidden",tab!=="shop" && tab!=="inventory");
@@ -1272,7 +1489,6 @@
         Object.assign(currentCatData, result);
         document.getElementById("cat-fish").textContent = currentCatData.fish;
         document.getElementById("cat-stones").textContent = currentCatData.stones;
-        document.getElementById("game-tree").classList.toggle("hidden",!currentCatData.tree_visible || !["home","inventory"].includes(currentGameTab));
         renderInventoryPanel();
         renderSceneDecor();
         renderCatAccessories();
@@ -1390,6 +1606,7 @@
         showError("Открой котика из Telegram кнопкой «Мой кот 2D» в карточке /cat.");
         return;
       }
+      requestGameFullscreen();
       try {
         const response = await fetch("/api/miniapp/cat", {
           method: "POST",
@@ -1421,7 +1638,6 @@
         renderCatAccessories();
         const npc = {...data,name:"Барбарисик",color:"рыжий",appearance_seed:9913,appearance_snapshot:null,tree_visible:false};
         setPixelCat(document.getElementById("barbarisik"), npc, "Барбарисик");
-        document.getElementById("game-tree").classList.toggle("hidden", !data.tree_visible);
         document.getElementById("cat-name").textContent = data.name;
         const look = [art.label];
         if (!(["трёхцветный окрас", "лысый"].includes(art.pattern))) look.push(art.pattern);

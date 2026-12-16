@@ -490,6 +490,10 @@ def setup_db(db: sqlite3.Connection) -> None:
             (json.dumps([{"question": row["question"], "answers": json.loads(row["answers_json"])}], ensure_ascii=False), row["logic_id"]),
         )
     db.execute("UPDATE weekly_quests SET kind='games',target=2,progress=MIN(progress,2) WHERE kind='quiz' AND completed=0")
+    db.execute(
+        "UPDATE miniapp_decor_positions SET scene='home' "
+        "WHERE item_key IN ('bed','frog','berry_bush','tree','feeder') AND scene='lawn'"
+    )
     db.commit()
 
 
