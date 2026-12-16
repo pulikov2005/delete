@@ -1,4 +1,4 @@
 fastapi
 uvicorn
 python-dotenv
-
+aiogram>=3.22,<4
