@@ -50,7 +50,7 @@ MINIAPP_SHOP_ITEMS = {
     "antlers": {"name": "Оленьи рожки", "price": 20, "icon": "🦌", "category": "head", "detail": "Сезонное украшение."},
     "elf_hat": {"name": "Колпак эльфа", "price": 15, "icon": "🧝", "category": "head", "detail": "Сезонное украшение."},
     "halo": {"name": "Нимб", "price": 20, "icon": "😇", "category": "head", "detail": "Украшение на голову."},
-    "knit_hat": {"name": "Вязаная шапочка", "price": 15, "icon": "🧶", "category": "head", "detail": "Тёплое украшение."},
+    "knit_hat": {"name": "Вязаная шапочка", "price": 15, "icon": "🧢", "category": "head", "detail": "Тёплая вязаная шапочка с помпоном."},
     "party_hat": {"name": "Праздничный колпак", "price": 15, "icon": "🎉", "category": "head", "detail": "Украшение на голову."},
     "santa_hat": {"name": "Колпак Санты", "price": 20, "icon": "🎅", "category": "head", "detail": "Сезонное украшение."},
     "sunglasses": {"name": "Тёмные очки", "price": 10, "icon": "🕶️", "category": "face", "detail": "Украшение на мордочку."},
@@ -209,6 +209,7 @@ async def miniapp_cat(request: Request) -> dict[str, object]:
             (chat_id, user_id, _miniapp_today()),
         ).fetchall()
         return {
+            "user_id": int(user_id),
             "name": cat["name"],
             "color": cat["color"],
             "mood": int(cat["mood"]),
@@ -288,7 +289,7 @@ async def miniapp_inventory_action(request: Request) -> dict[str, object]:
             if not social_game._item_count(db, int(cat["cat_id"]), item_key):
                 raise HTTPException(status_code=400, detail="Этого украшения пока нет в инвентаре.")
             scene = str(body.get("scene", ""))
-            allowed_scenes = {"bed": {"home"}, "frog": {"home", "lawn"}, "berry_bush": {"lawn"}}
+            allowed_scenes = {"bed": {"home", "lawn"}, "frog": {"home", "lawn"}, "berry_bush": {"home", "lawn"}}
             if scene not in allowed_scenes.get(item_key, set()):
                 raise HTTPException(status_code=400, detail="Выбери подходящее место для этого предмета.")
             try:
@@ -674,6 +675,10 @@ def _miniapp_cat_card(
         "SELECT item_key FROM cat_items WHERE cat_id=? AND quantity>0 AND is_active=1 ORDER BY item_key",
         (cat["cat_id"],),
     ).fetchall()
+    decor_positions = db.execute(
+        "SELECT item_key,scene,x,y FROM miniapp_decor_positions WHERE cat_id=?",
+        (cat["cat_id"],),
+    ).fetchall()
     card: dict[str, object] = {
         "user_id": int(user_id),
         "owner_name": first_name,
@@ -687,6 +692,10 @@ def _miniapp_cat_card(
         "in_shelter": bool(cat["in_shelter"]),
         "tree_visible": social_game._tree_visible(db, int(cat["cat_id"])),
         "active_items": [str(row["item_key"]) for row in active_items],
+        "decor_positions": {
+            str(row["item_key"]): {"scene": str(row["scene"]), "x": float(row["x"]), "y": float(row["y"])}
+            for row in decor_positions
+        },
         "has_family": bool(social_game._active_marriage(db, chat_id, user_id)),
     }
     if include_appearance:
@@ -733,8 +742,29 @@ async def miniapp_lawn(request: Request) -> dict[str, object]:
                 (chat_id, user_id),
             )
             players = []
+        decor_rows = db.execute(
+            "SELECT c.user_id,c.name,i.item_key,p.scene,p.x,p.y FROM cats c "
+            "JOIN cat_items i ON i.cat_id=c.cat_id "
+            "LEFT JOIN miniapp_decor_positions p ON p.cat_id=c.cat_id AND p.item_key=i.item_key "
+            "WHERE c.chat_id=? AND c.cat_id=(SELECT MAX(c2.cat_id) FROM cats c2 "
+            "WHERE c2.chat_id=c.chat_id AND c2.user_id=c.user_id) "
+            "AND i.item_key IN ('bed','frog','berry_bush') AND i.quantity>0 AND i.is_active=1 "
+            "AND (p.scene='lawn' OR (p.scene IS NULL AND i.item_key='berry_bush'))",
+            (chat_id,),
+        ).fetchall()
+        decorations = []
+        for row in decor_rows:
+            user = int(row["user_id"])
+            seed = abs(user) or 1
+            decorations.append({
+                "user_id": user,
+                "cat_name": str(row["name"]),
+                "item_key": str(row["item_key"]),
+                "x": float(row["x"]) if row["x"] is not None else float(12 + (seed * 37) % 77),
+                "y": float(row["y"]) if row["y"] is not None else float(52 + (seed * 29) % 34),
+            })
         db.commit()
-        return {"players": players, "updated_at": now}
+        return {"players": players, "decorations": decorations, "updated_at": now}
     finally:
         db.close()
 

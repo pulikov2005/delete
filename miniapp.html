@@ -152,9 +152,6 @@
     .game-scene[data-scene="lawn"] .game-cat-sprite { left:50%; top:81%; }
     .game-cat-sprite .pixel-cat { animation:cat-idle 3.2s ease-in-out infinite; transform-origin:50% 88%; }
     @keyframes cat-idle { 0%,100% { transform:translateY(0) scale(1); } 50% { transform:translateY(-3px) scale(1.015); } }
-    .cat-accessory { position:absolute; z-index:5; left:50%; transform:translateX(-50%); pointer-events:none; font-size:clamp(18px,7vw,30px); line-height:1; filter:drop-shadow(1px 2px 0 #32251dcc); }
-    .cat-accessory.head { top:-7%; }
-    .cat-accessory.face { top:40%; font-size:clamp(15px,6vw,25px); }
     .game-cat-sprite.doing-pet { animation:cat-pet .55s ease-in-out 2; }
     .game-cat-sprite.doing-play { animation:cat-play .28s ease-in-out 4 alternate; }
     .game-cat-sprite.doing-call { animation:cat-call .22s ease-in-out 4 alternate; }
@@ -168,7 +165,8 @@
     @keyframes cat-call { to { transform:translate(-52%,-50%) rotate(-5deg); } }
     .scene-travel { position:absolute; z-index:5; left:50%; bottom:5%; transform:translateX(-50%); padding:10px 18px; border:2px solid #e6cc98; border-radius:8px; color:#3e3024; background:#fff0cd; box-shadow:2px 3px 0 #44342388; font:inherit; font-weight:800; white-space:nowrap; }
     .scene-travel:active { transform:translate(-50%,2px); }
-    .game-tree { position:absolute; z-index:2; right:6%; bottom:22%; display:block; font-size:clamp(34px,12vw,56px); filter:drop-shadow(2px 3px 0 #1e241c77); }
+    .game-tree { position:absolute; z-index:2; right:6%; bottom:22%; display:block; width:clamp(50px,17vw,82px); }
+    .game-tree svg { display:block; width:100%; height:auto; max-width:none; filter:drop-shadow(2px 3px 0 #1e241c77); }
     .npc-sprite { left:55%; top:28%; width:27%; max-width:124px; padding:0; border:0; color:inherit; background:transparent; }
     .npc-sprite .pixel-cat { animation:npc-idle 1.8s steps(2,end) infinite; }
     .npc-sprite .sprite-label { display:block; margin-top:-1px; color:#fff1ce; font-size:9px; text-shadow:1px 1px #34291e; }
@@ -179,7 +177,6 @@
     #players-layer { position:absolute; inset:0; pointer-events:none; z-index:4; }
     .other-player { position:absolute; width:18%; max-width:88px; aspect-ratio:1.067; transform:translate(-50%,-50%); text-align:center; }
     .other-player .pixel-cat { width:100%; height:82%; object-fit:contain; filter:drop-shadow(2px 3px 0 #1e241c77); }
-    .other-accessory { position:absolute; z-index:2; top:0; right:6%; font-size:clamp(12px,4vw,19px); filter:drop-shadow(1px 2px 0 #32251dcc); }
     .other-player span { display:block; max-width:100%; margin-top:-1px; overflow:hidden; padding:2px 5px; border:1px solid #d9c9a1; border-radius:5px; color:#fff1ce; background:#342d27d9; font-size:9px; text-overflow:ellipsis; white-space:nowrap; }
     .game-bubble { position:absolute; z-index:5; top:10px; left:10px; right:10px; padding:9px 12px; border:2px solid #d8bd8b; border-radius:8px; color:#3e3024; background:#fff0cd; box-shadow:2px 3px 0 #44342388; font-size:13px; line-height:1.35; }
     .game-dialog { position:absolute; z-index:8; inset:0; display:flex; align-items:flex-end; padding:12px; background:#1b1814a8; }
@@ -205,17 +202,24 @@
     .game-shop-tabs button.active { color:#38291f; background:#e2b27a; }
     .game-shop-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
     .game-shop-item { min-width:0; padding:10px 6px; border:2px solid #76634d; border-radius:8px; background:#5a4c3e; text-align:center; }
-    .game-shop-icon { display:block; min-height:37px; font-size:27px; image-rendering:pixelated; }
+    .game-shop-icon { display:flex; align-items:center; justify-content:center; min-height:48px; font-size:27px; }
+    .game-shop-icon svg { width:68px; height:50px; margin:0 auto; overflow:visible; }
     .game-shop-item strong,.game-shop-item small { display:block; overflow-wrap:anywhere; }
     .game-shop-item strong { margin:5px 0; font-size:12px; }
     .game-shop-item small { color:#d4c1a0; font-size:10px; }
     .game-shop-item button { margin-top:7px; padding:6px 8px; border:0; border-radius:5px; color:#34281f; background:#dca16e; font:inherit; font-size:10px; font-weight:700; }
     .game-shop-item button:disabled { color:#d8cab1; background:#665c50; }
     .game-item-action { width:100%; padding:7px; border:1px solid #b18f62; border-radius:6px; color:#f8e9cd; background:#66513a; font:inherit; font-size:10px; font-weight:700; }
+    .game-item-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; margin-top:6px; }
     .game-item-action:disabled { opacity:.5; }
     .game-inventory-empty { padding:18px 8px; border:2px dashed #76634d; border-radius:8px; color:#d3c09d; text-align:center; font-size:12px; }
     .scene-decor-layer { position:absolute; z-index:2; inset:0; pointer-events:none; }
-    .scene-decor { position:absolute; display:block; transform:translate(-50%,-50%); font-size:clamp(25px,9vw,42px); filter:drop-shadow(2px 3px 0 #1e241c77); }
+    .scene-decor { position:absolute; display:block; transform:translate(-50%,-50%); filter:drop-shadow(2px 3px 0 #1e241c77); }
+    .scene-decor.bed { width:clamp(118px,38vw,180px); }
+    .scene-decor.frog { width:clamp(56px,17vw,80px); }
+    .scene-decor.berry_bush { width:clamp(78px,25vw,120px); }
+    .scene-decor svg { display:block; width:100%; height:auto; max-width:none; }
+    .wearable-icon { display:block; width:100%; height:100%; overflow:visible; }
     .game-scene.placing-decor { outline:3px dashed #ffe3a3; outline-offset:-7px; }
     .cat-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin-top:8px; }
     .cat-actions small { grid-column:1 / -1; color:#c7ae83; text-align:center; font-size:9px; }
@@ -245,7 +249,13 @@
         <canvas id="game-canvas" width="320" height="560" aria-label="Пиксельный мир котика"></canvas>
         <div id="welcome-bubble" class="game-bubble hidden"></div>
         <div id="game-cat" class="game-sprite game-cat-sprite" aria-label="Твой котик"></div>
-        <div id="game-tree" class="game-tree hidden" aria-label="Ёлочка котика">🎄</div>
+        <div id="game-tree" class="game-tree hidden" aria-label="Ёлочка котика"><svg viewBox="0 0 96 128" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
+          <ellipse cx="48" cy="120" rx="37" ry="5" fill="#30251d55"/><path d="M41 100h14v18H41z" fill="#855536" stroke="#51382d" stroke-width="3"/>
+          <path d="M44 21h8v8h8v9h8v9h8v9h8v11h8v11H12V76h8V65h8V56h8v-9h8v-9h8v-9h-8z" fill="#2f6847" stroke="#214b38" stroke-width="4" stroke-linejoin="miter"/>
+          <path d="M36 50h24v7H36zm-13 22h50v7H23z" fill="#478352"/><path d="M47 6h5v8h8v5h-7v7h-7v-7h-7v-5h8z" fill="#f2cf71" stroke="#8c6637" stroke-width="2"/>
+          <path d="M37 48h7v7h-7zm24 8h7v7h-7zM29 70h7v7h-7zm34 8h7v7h-7zM46 91h7v7h-7z" fill="#e36f68"/>
+          <path d="M43 69h10v10H43zM40 101h16v16H40z" fill="#c9694e" stroke="#7b4335" stroke-width="2"/><path d="M47 103h3v12h-3zm-5 5h13v3H42z" fill="#f1d48b"/>
+        </svg></div>
         <div id="scene-decor-layer" class="scene-decor-layer"></div>
         <button id="scene-travel" class="scene-travel" type="button">🌿 Выйти на лужайку</button>
         <button id="barbarisik" class="game-sprite npc-sprite hidden" type="button" aria-label="Барбарисик"></button>
@@ -458,13 +468,7 @@
       };
     }
     function renderCatScene(cat, art = renderCat(cat)) {
-      const active = new Set(cat.active_items || []);
-      const cosmetics = Object.values(gameCatalog).flat().filter(item => active.has(item.key));
-      const accessorySvg = cosmetics.map(item => {
-        const face = gameCatalog.face.some(entry => entry.key === item.key);
-        return `<text x="160" y="${face ? 177 : 101}" text-anchor="middle" font-size="${face ? 30 : 37}">${item.icon}</text>`;
-      }).join("");
-      const catSvg = accessorySvg ? art.svg.replace("</svg>", `${accessorySvg}</svg>`) : art.svg;
+      const catSvg = catSvgWithWearables(cat, art.svg);
       if (!cat.tree_visible) return catSvg;
       const tree = `<svg class="tree-art" viewBox="0 0 100 180" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ёлочка рядом с котиком">
         <ellipse cx="50" cy="169" rx="39" ry="6" fill="#684d3920"/>
@@ -539,6 +543,8 @@
 
     let currentGameTab = "home";
     let lawnPollTimer = null;
+    let currentLawnPlayers = [];
+    let currentLawnDecorations = [];
     let placingItem = null;
     let greetingTimer = null;
     let shopCategory = "decor";
@@ -560,7 +566,7 @@
         {key:"antlers", name:"Оленьи рожки", icon:"🦌", price:20, detail:"Сезонное украшение."},
         {key:"elf_hat", name:"Колпак эльфа", icon:"🧝", price:15, detail:"Сезонное украшение."},
         {key:"halo", name:"Нимб", icon:"😇", price:20, detail:"Украшение на голову."},
-        {key:"knit_hat", name:"Вязаная шапочка", icon:"🧶", price:15, detail:"Тёплое украшение."},
+        {key:"knit_hat", name:"Вязаная шапочка", icon:"🧢", price:15, detail:"Тёплая вязаная шапочка с помпоном."},
         {key:"party_hat", name:"Праздничный колпак", icon:"🎉", price:15, detail:"Украшение на голову."},
         {key:"santa_hat", name:"Колпак Санты", icon:"🎅", price:20, detail:"Сезонное украшение."}
       ],
@@ -570,6 +576,63 @@
       ],
     };
     const catalogTabs = [["decor", "Дом и лужайка"], ["head", "Голова"], ["face", "Лицо"]];
+
+    const ITEM_ART = {
+      bed: `<svg viewBox="0 0 128 88" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" shape-rendering="crispEdges">
+        <ellipse cx="66" cy="78" rx="54" ry="6" fill="#30251d55"/>
+        <path d="M14 25h20v48H14z" fill="#98613f" stroke="#51382d" stroke-width="4"/><path d="M18 29h12v39H18z" fill="#c28b58"/>
+        <path d="M99 35h15v38H99z" fill="#875539" stroke="#51382d" stroke-width="4"/><path d="M102 39h9v29h-9z" fill="#b57a4c"/>
+        <path d="M27 41h78v28H27z" fill="#d5b18a" stroke="#51382d" stroke-width="4"/>
+        <path d="M28 52h77v16H28z" fill="#5d83a4" stroke="#34475a" stroke-width="3"/><path d="M51 54h50v12H51z" fill="#79a8c4"/>
+        <path d="M31 39h22v13H31z" fill="#f5ead3" stroke="#8d745b" stroke-width="2"/><path d="M15 70h10v10H15zm84 0h9v10h-9z" fill="#63432f"/>
+        <path d="M54 55v11m8-11v11m8-11v11m8-11v11" stroke="#a8c5d5" stroke-width="2"/></svg>`,
+      frog: `<svg viewBox="0 0 72 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" shape-rendering="crispEdges">
+        <ellipse cx="36" cy="57" rx="25" ry="4" fill="#30251d55"/><path d="M13 38h6v-8h8v-5h18v5h8v8h6v11H51v5H21v-5h-8z" fill="#529b52" stroke="#315b3c" stroke-width="4"/>
+        <path d="M20 30v-9h9v11h-9zm23 2V21h9v9h-5v5h-4z" fill="#73b85e" stroke="#315b3c" stroke-width="3"/>
+        <path d="M22 43h8v5h-8zm21 0h8v5h-8z" fill="#b5d877"/><rect x="23" y="23" width="5" height="7" fill="#292d28"/><rect x="45" y="23" width="5" height="7" fill="#292d28"/>
+        <path d="M29 38h14v4H29z" fill="#e9b879"/><path d="M32 39h8" stroke="#315b3c" stroke-width="2"/></svg>`,
+      berry_bush: `<svg viewBox="0 0 88 78" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" shape-rendering="crispEdges">
+        <ellipse cx="44" cy="70" rx="34" ry="5" fill="#30251d55"/><path d="M20 54h48v10H20z" fill="#76503a"/><path d="M24 61h40v5H24z" fill="#a9784b"/>
+        <path d="M14 48V34h8V22h12V15h20v7h12v12h8v15h-9v7H23v-7z" fill="#347548" stroke="#264d38" stroke-width="4"/>
+        <path d="M23 35V26h12v10h-8v8h-8v-9zm31-8h10v10h-8v8H44v-9h10zM33 18h16v7H33z" fill="#599653"/>
+        <path d="M31 43h8v8h-8zm19-9h8v8h-8zM43 52h8v7h-8z" fill="#b94c55" stroke="#71393e" stroke-width="2"/>
+        <path d="M33 44h3m16-9h3m-8 18h3" stroke="#f5c27b" stroke-width="2"/></svg>`,
+      tree: `<svg viewBox="0 0 96 128" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" shape-rendering="crispEdges"><ellipse cx="48" cy="120" rx="37" ry="5" fill="#30251d55"/><path d="M41 100h14v18H41z" fill="#855536" stroke="#51382d" stroke-width="3"/><path d="M44 21h8v8h8v9h8v9h8v9h8v11h8v11H12V76h8V65h8V56h8v-9h8v-9h8v-9h-8z" fill="#2f6847" stroke="#214b38" stroke-width="4"/><path d="M36 50h24v7H36zm-13 22h50v7H23z" fill="#478352"/><path d="M47 6h5v8h8v5h-7v7h-7v-7h-7v-5h8z" fill="#f2cf71" stroke="#8c6637" stroke-width="2"/><path d="M37 48h7v7h-7zm24 8h7v7h-7zM29 70h7v7h-7zm34 8h7v7h-7zM46 91h7v7h-7z" fill="#e36f68"/><path d="M43 69h10v10H43zM40 101h16v16H40z" fill="#c9694e" stroke="#7b4335" stroke-width="2"/><path d="M47 103h3v12h-3zm-5 5h13v3H42z" fill="#f1d48b"/></svg>`,
+      feeder: `<svg viewBox="0 0 80 72" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" shape-rendering="crispEdges"><ellipse cx="40" cy="65" rx="28" ry="4" fill="#30251d55"/><path d="M21 21h38v35H21z" fill="#91b8bd" stroke="#3c5960" stroke-width="4"/><path d="M28 15h24v9H28z" fill="#d5e0d5" stroke="#3c5960" stroke-width="3"/><path d="M16 31h5v19h-5zm43 0h5v19h-5z" fill="#bd5950"/><path d="M29 31h22v13H29z" fill="#3e6268" stroke="#29464d" stroke-width="3"/><circle cx="35" cy="37" r="3" fill="#efcf6a"/><circle cx="45" cy="37" r="3" fill="#efcf6a"/><path d="M31 49h18v7H31z" fill="#d9c49a"/><path d="M26 56h9v7h-9zm19 0h9v7h-9z" fill="#5b4538"/></svg>`,
+      witch_hat: `<g shape-rendering="crispEdges"><path d="M108 104h105v9H108z" fill="#392c42" stroke="#292331" stroke-width="4"/><path d="M137 102l10-17h11V69h12V55h10v17h10v17h11v13z" fill="#584568" stroke="#30283a" stroke-width="4"/>
+        <path d="M143 95h51v9h-51z" fill="#78618d"/><path d="M160 75h7v7h-7z" fill="#f1cb73"/><path d="M114 106h94v5h-94z" fill="#b492cf"/></g>`,
+      cowboy_hat: `<g shape-rendering="crispEdges"><path d="M103 101h114v10H103z" fill="#9a633a" stroke="#583d2d" stroke-width="4"/><path d="M132 100V83h10V67h12V61h22v7h12v16h10v16z" fill="#c4894d" stroke="#583d2d" stroke-width="4"/>
+        <path d="M137 89h59v8h-59z" fill="#6c4933"/><path d="M145 73h37v8h-37z" fill="#d8a65f"/></g>`,
+      flower_crown: `<g shape-rendering="crispEdges"><path d="M120 105q39-29 80 0l-4 6q-37-22-72 0z" fill="#47794c" stroke="#31563b" stroke-width="3"/><g stroke="#6e4c47" stroke-width="2"><circle cx="129" cy="96" r="8" fill="#e985a2"/><circle cx="147" cy="85" r="8" fill="#f1cf6d"/><circle cx="165" cy="83" r="8" fill="#b991db"/><circle cx="183" cy="88" r="8" fill="#e985a2"/><circle cx="197" cy="99" r="7" fill="#f1cf6d"/></g><g fill="#fff1bb"><rect x="127" y="94" width="4" height="4"/><rect x="145" y="83" width="4" height="4"/><rect x="163" y="81" width="4" height="4"/><rect x="181" y="86" width="4" height="4"/><rect x="195" y="97" width="4" height="4"/></g></g>`,
+      ear_bow: `<g shape-rendering="crispEdges"><path d="M181 84h15V73h14v12h10v12h-12v10h-14V97h-13z" fill="#d96d83" stroke="#6d3f51" stroke-width="4"/><path d="M192 87h11v10h-11z" fill="#f5c2c6"/><path d="M199 89h7v7h-7z" fill="#f6dda0"/></g>`,
+      antlers: `<g fill="none" stroke="#8a6041" stroke-width="7" stroke-linecap="square" shape-rendering="crispEdges"><path d="M140 103V86l-10-10m10 3V67m40 36V86l10-10m-10 3V67"/><path d="M130 76l-7-8m67 8 7-8" stroke-width="5"/></g><g fill="#c69a66"><rect x="126" y="65" width="6" height="6"/><rect x="188" y="65" width="6" height="6"/></g>`,
+      elf_hat: `<g shape-rendering="crispEdges"><path d="M119 107h82v8h-82z" fill="#3c7147" stroke="#2e4938" stroke-width="4"/><path d="M126 104V91h10V78h10V65h12V53h12v12h12v13h10v15h9v11z" fill="#5e9d55" stroke="#31563b" stroke-width="4"/><path d="M165 58h13v9h-13z" fill="#d9695d"/><path d="M132 99h62v6h-62z" fill="#db6659"/></g>`,
+      halo: `<g fill="none" stroke-linecap="square"><ellipse cx="160" cy="64" rx="34" ry="9" stroke="#8c642f" stroke-width="8"/><ellipse cx="160" cy="62" rx="34" ry="9" stroke="#ffdf79" stroke-width="5"/><path d="M129 62h8m46 0h8" stroke="#fff0ad" stroke-width="3"/></g>`,
+      knit_hat: `<g shape-rendering="crispEdges"><circle cx="160" cy="63" r="8" fill="#f2d8aa" stroke="#453b4a" stroke-width="3"/><path d="M123 104V88h8V76h10V68h16v-6h10v6h16v8h10v12h8v16q-39 14-78 0z" fill="#5b91c9" stroke="#344b68" stroke-width="4"/>
+        <path d="M119 99q41 13 82 0v12q-40 15-82 0z" fill="#3d70a4" stroke="#344b68" stroke-width="4"/><path d="M132 101v9m12-7v11m12-8v11m13-11v11m13-13v10m-38-33h7m14-6h7m12 13h7" stroke="#b6d2e8" stroke-width="3"/></g>`,
+      party_hat: `<g shape-rendering="crispEdges"><path d="M126 105l24-48 9-14 8 14 29 48z" fill="#d96e89" stroke="#643e50" stroke-width="4"/><path d="M139 82h36l5 8h-45z" fill="#f1d178"/><path d="M126 101h70v10h-70z" fill="#f6dfa3" stroke="#643e50" stroke-width="3"/><path d="M154 39h11v10h-11z" fill="#75a5c9"/></g>`,
+      santa_hat: `<g shape-rendering="crispEdges"><path d="M120 106q5-21 25-31 19-9 37 2 15 9 19 28-37 12-81 1z" fill="#bd4e4b" stroke="#663b3b" stroke-width="4"/><path d="M136 88q26 12 49 1l8 13q-27 14-61 1z" fill="#f1eee1" stroke="#8b6c61" stroke-width="3"/><path d="M115 101q42 14 91 0v12q-45 15-93 0z" fill="#fff2df" stroke="#8b6c61" stroke-width="3"/><rect x="192" y="70" width="13" height="13" fill="#fff2df" stroke="#8b6c61" stroke-width="3"/></g>`,
+      sunglasses: `<g shape-rendering="crispEdges" fill="#252a33" stroke="#14171c" stroke-width="4"><path d="M119 145h34v20h-8v6h-20v-6h-6z"/><path d="M167 145h34v20h-6v6h-20v-6h-8z"/><path d="M153 150h14v6h-14z" fill="#bf8852"/><path d="M116 149h5m80 0h6" fill="none"/></g><path d="M125 150h18m48 0h-18" stroke="#92a6b0" stroke-width="3"/>`,
+      glasses: `<g fill="none" stroke="#604638" stroke-width="5" shape-rendering="crispEdges"><rect x="119" y="145" width="33" height="24" rx="8"/><rect x="168" y="145" width="33" height="24" rx="8"/><path d="M152 151h16m-49 3h-7m82 0h8"/></g><path d="M124 149h12m48 0h12" stroke="#b3d4d7" stroke-width="3"/>`,
+    };
+
+    function wearableMarkup(itemKey) {
+      if (["bed", "frog", "berry_bush", "tree", "feeder"].includes(itemKey)) return "";
+      return ITEM_ART[itemKey] || "";
+    }
+    function catSvgWithWearables(cat, svg = renderCat(cat).svg) {
+      const art = [...new Set(cat.active_items || [])].map(wearableMarkup).filter(Boolean).join("");
+      return art ? svg.replace("</svg>", `<g class="cat-wearables">${art}</g></svg>`) : svg;
+    }
+    function decorationMarkup(key) { return ITEM_ART[key] || ""; }
+    function itemIconMarkup(item) {
+      if (["bed", "frog", "berry_bush", "tree", "feeder"].includes(item.key)) return ITEM_ART[item.key] || item.icon;
+      if (ITEM_ART[item.key]) {
+        const viewBox = ["sunglasses", "glasses"].includes(item.key) ? "112 136 96 48" : "104 46 112 78";
+        return `<svg class="wearable-icon" viewBox="${viewBox}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${wearableMarkup(item.key)}</svg>`;
+      }
+      return item.icon;
+    }
 
     function pixelRect(ctx, x, y, width, height, color) {
       ctx.fillStyle = color;
@@ -653,7 +716,7 @@
       image.alt = catName ? `Котик ${catName}` : "Котик";
       image.draggable = false;
       image.decoding = "async";
-      image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(renderCat(cat).svg)}`;
+      image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(catSvgWithWearables(cat))}`;
       return image;
     }
 
@@ -664,41 +727,41 @@
 
     function renderCatAccessories() {
       const container = document.getElementById("game-cat");
-      container.querySelectorAll(".cat-accessory").forEach(node => node.remove());
-      const active = new Set(currentCatData?.active_items || []);
-      for (const [category, items] of Object.entries(gameCatalog)) {
-        if (!["head", "face"].includes(category)) continue;
-        const equipped = items.find(item => active.has(item.key));
-        if (!equipped) continue;
-        const badge = document.createElement("span");
-        badge.className = `cat-accessory ${category}`;
-        badge.textContent = equipped.icon;
-        container.append(badge);
-      }
+      const image = container.querySelector(".pixel-cat");
+      if (image && currentCatData) image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(catSvgWithWearables(currentCatData))}`;
     }
 
     function renderSceneDecor() {
       const layer = document.getElementById("scene-decor-layer");
       layer.replaceChildren();
-      const active = new Set(currentCatData?.active_items || []);
-      const positions = currentCatData?.decor_positions || {};
       const visibleScene = currentGameTab === "inventory" ? "home" : currentGameTab;
       const placements = {
-        bed: {icon:"🛏️", label:"Лежанка", scene:"home", x:24, y:80},
-        frog: {icon:"🐸", label:"Лягушка", scene:"home", x:80, y:69},
-        berry_bush: {icon:"🫐", label:"Ягодный куст", scene:"lawn", x:80, y:68},
+        bed: {label:"Лежанка", scene:"home", x:24, y:80},
+        frog: {label:"Лягушка", scene:"home", x:80, y:69},
+        berry_bush: {label:"Ягодный куст", scene:"lawn", x:80, y:68},
       };
+      const renderItem = (key, x, y, label) => {
+        const decor = document.createElement("span");
+        decor.className = `scene-decor ${key}`;
+        decor.style.left = `${x}%`;
+        decor.style.top = `${y}%`;
+        decor.innerHTML = decorationMarkup(key);
+        decor.setAttribute("aria-label", label);
+        layer.append(decor);
+      };
+      if (visibleScene === "lawn") {
+        currentLawnDecorations.forEach(item => {
+          const label = `${placements[item.item_key]?.label || "Предмет"} котика ${item.cat_name}`;
+          renderItem(item.item_key, item.x, item.y, label);
+        });
+        return;
+      }
+      const active = new Set(currentCatData?.active_items || []);
+      const positions = currentCatData?.decor_positions || {};
       for (const [key, item] of Object.entries(placements)) {
         const saved = positions[key];
-        const scene = saved?.scene || item.scene;
-        if (!active.has(key) || scene !== visibleScene) continue;
-        const decor = document.createElement("span");
-        decor.className = "scene-decor";
-        decor.style.left = `${saved?.x ?? item.x}%`;
-        decor.style.top = `${saved?.y ?? item.y}%`;
-        decor.textContent = item.icon;
-        decor.setAttribute("aria-label", item.label);
-        layer.append(decor);
+        if (!active.has(key) || (saved?.scene || item.scene) !== visibleScene) continue;
+        renderItem(key, saved?.x ?? item.x, saved?.y ?? item.y, `${item.label} твоего котика`);
       }
     }
 
@@ -741,7 +804,7 @@
       const tabs = catalogTabs.map(([key,title]) => `<button type="button" data-shop-category="${key}" class="${key===category?"active":""}">${title}</button>`).join("");
       const items = gameCatalog[category] || [];
       const owned = new Set((currentCatData?.inventory || []).map(item => item.item_key));
-      const cards = items.length ? items.map(item => `<article class="game-shop-item"><span class="game-shop-icon">${item.icon}</span><strong>${item.name}</strong><small>${item.detail}</small><small>${item.price} камушков</small><button type="button" data-buy-item="${item.key}" ${owned.has(item.key) || Number(currentCatData?.stones || 0)<item.price ? "disabled" : ""}>${owned.has(item.key) ? "Уже куплено" : `Купить · ${item.price} 🪨`}</button></article>`).join("")
+      const cards = items.length ? items.map(item => `<article class="game-shop-item"><span class="game-shop-icon">${itemIconMarkup(item)}</span><strong>${item.name}</strong><small>${item.detail}</small><small>${item.price} камушков</small><button type="button" data-buy-item="${item.key}" ${owned.has(item.key) || Number(currentCatData?.stones || 0)<item.price ? "disabled" : ""}>${owned.has(item.key) ? "Уже куплено" : `Купить · ${item.price} 🪨`}</button></article>`).join("")
         : `<div class="game-inventory-empty">Украшения для этого раздела добавим позже.</div>`;
       gamePanel.innerHTML = `<h3>🏪 Лавка</h3><p>Покупки списывают камушки. Украшения не дают игровых бонусов.</p><div class="game-shop-tabs">${tabs}</div><div class="game-shop-grid">${cards}</div>`;
     }
@@ -761,14 +824,14 @@
         const action = category === "decor" ? "toggle_decor" : "equip_cosmetic";
         const label = action === "toggle_decor" ? (isActive ? "Убрать" : "Поставить") : (isActive ? "Снять" : "Надеть");
         const controls = action === "toggle_decor"
-          ? `<button class="game-item-action" type="button" data-item-action="${action}" data-item-key="${item.item_key}">${label}</button>${isActive ? `<button class="game-item-action" type="button" data-place-item="${item.item_key}">↔ Переместить</button>` : ""}`
+          ? `<button class="game-item-action" type="button" data-item-action="${action}" data-item-key="${item.item_key}">${label}</button><div class="game-item-actions"><button class="game-item-action" type="button" data-place-item="${item.item_key}" data-place-scene="home">🏠 Дом</button><button class="game-item-action" type="button" data-place-item="${item.item_key}" data-place-scene="lawn">🌿 Общая лужайка</button></div>`
           : `<button class="game-item-action" type="button" data-item-action="${action}" data-item-key="${item.item_key}">${label}</button>`;
-        return `<article class="game-shop-item"><span class="game-shop-icon">${product.icon}</span><strong>${product.name}</strong><small>${Number(item.quantity)>1 ? `В инвентаре: ${Number(item.quantity)}` : "Декоративный предмет"}</small>${controls}</article>`;
+        return `<article class="game-shop-item"><span class="game-shop-icon">${itemIconMarkup(product)}</span><strong>${product.name}</strong><small>${Number(item.quantity)>1 ? `В инвентаре: ${Number(item.quantity)}` : "Декоративный предмет"}</small>${controls}</article>`;
       }).join("");
       const feeder = inventory.some(item => item.item_key === "feeder" && Number(item.quantity)>0)
-        ? `<article class="game-shop-item"><span class="game-shop-icon">🤖</span><strong>Автокормушка · уровень ${Number(currentCatData.feeder_level || 1)}</strong><small>Запас: ${Number(currentCatData.feeder_food || 0)}/${[0,3,10,30][Number(currentCatData.feeder_level || 1)] || 3} рыбок</small><button class="game-item-action" type="button" data-item-action="refill_feeder">🐟 Пополнить рыбками</button></article>` : "";
+        ? `<article class="game-shop-item"><span class="game-shop-icon">${itemIconMarkup({key:"feeder",icon:"🤖"})}</span><strong>Автокормушка · уровень ${Number(currentCatData.feeder_level || 1)}</strong><small>Запас: ${Number(currentCatData.feeder_food || 0)}/${[0,3,10,30][Number(currentCatData.feeder_level || 1)] || 3} рыбок</small><button class="game-item-action" type="button" data-item-action="refill_feeder">🐟 Пополнить рыбками</button></article>` : "";
       const tree = inventory.some(item => item.item_key === "tree" && Number(item.quantity)>0)
-        ? `<article class="game-shop-item"><span class="game-shop-icon">🎄</span><strong>Ёлочка</strong><small>${currentCatData.tree_visible ? "Показывается рядом с котиком" : "Скрыта"}</small><button class="game-item-action" type="button" data-item-action="toggle_tree">${currentCatData.tree_visible ? "🙈 Скрыть" : "✨ Показать"}</button></article>` : "";
+        ? `<article class="game-shop-item"><span class="game-shop-icon">${itemIconMarkup({key:"tree",icon:"🎄"})}</span><strong>Ёлочка</strong><small>${currentCatData.tree_visible ? "Показывается рядом с котиком" : "Скрыта"}</small><button class="game-item-action" type="button" data-item-action="toggle_tree">${currentCatData.tree_visible ? "🙈 Скрыть" : "✨ Показать"}</button></article>` : "";
       const cards = `${feeder}${tree}${items}`;
       gamePanel.innerHTML = `<h3>🎒 Инвентарь</h3><p>Камушки: 🪨 ${Number(currentCatData.stones || 0)} · Рыбки: 🐟 ${Number(currentCatData.fish || 0)}/12</p>${cards ? `<div class="game-shop-grid">${cards}</div>` : `<div class="game-inventory-empty">Пока здесь пусто. Декор появится после покупок в лавке.</div>`}`;
     }
@@ -798,16 +861,6 @@
         const name = document.createElement("span");
         name.textContent=player.cat_name || player.owner_label || "Котик";
         sprite.append(pixelCatImage(player),name);
-        const equipped = new Set(player.active_items || []);
-        const cosmetics = Object.values(gameCatalog).flat().filter(item => equipped.has(item.key));
-        cosmetics.forEach((item, cosmeticIndex) => {
-          const accessory = document.createElement("b");
-          accessory.className = "other-accessory";
-          accessory.style.top = `${cosmeticIndex * 20}%`;
-          accessory.textContent = item.icon;
-          accessory.title = item.name;
-          sprite.append(accessory);
-        });
         layer.append(sprite);
       });
     }
@@ -815,7 +868,16 @@
     async function updateLawnPresence(scene = "home") {
       try {
         const data = await apiPost("lawn", {scene});
-        if (scene === "lawn" && currentGameTab === "lawn") renderLawnPlayers(data.players || []);
+        if (scene === "lawn" && currentGameTab === "lawn") {
+          currentLawnPlayers = data.players || [];
+          currentLawnDecorations = data.decorations || [];
+          renderLawnPlayers(currentLawnPlayers);
+          renderSceneDecor();
+        } else if (scene === "home") {
+          currentLawnPlayers = [];
+          currentLawnDecorations = [];
+          if (currentGameTab !== "lawn") renderSceneDecor();
+        }
       } catch (error) {
         console.warn("Не удалось обновить лужайку:", error);
       }
@@ -829,6 +891,10 @@
         gameScene.classList.remove("placing-decor");
       }
       currentGameTab = tab;
+      if (tab !== "lawn") {
+        currentLawnPlayers = [];
+        currentLawnDecorations = [];
+      }
       document.querySelectorAll("[data-game-tab]").forEach(button => button.classList.toggle("active",button.dataset.gameTab===tab));
       gameScene.dataset.scene = tab;
       drawPixelScene(tab);
@@ -1038,7 +1104,7 @@
       document.getElementById("profile").classList.add("hidden");
       servicesView.classList.add("hidden");
       pianoView.classList.remove("hidden");
-      document.getElementById("piano-cat").innerHTML = renderCat(currentCatData).svg;
+      document.getElementById("piano-cat").innerHTML = catSvgWithWearables(currentCatData);
       document.getElementById("piano-room").dataset.angle = pianoAngles[pianoAngleIndex];
       document.getElementById("piano-track-name").textContent = pianoTracks[pianoTrackIndex].title;
       document.getElementById("piano-status").textContent = `Нажми ▶, чтобы послушать «${pianoTracks[pianoTrackIndex].title}».`;
@@ -1168,12 +1234,12 @@
       if (!button) return;
       const itemKey = button.dataset.placeItem;
       const previous = currentCatData.decor_positions?.[itemKey];
-      const scene = itemKey === "bed" ? "home" : itemKey === "berry_bush" ? "lawn" : previous?.scene || "home";
+      const scene = button.dataset.placeScene || previous?.scene || (itemKey === "berry_bush" ? "lawn" : "home");
       setGameTab(scene);
       placingItem = itemKey;
       gameScene.classList.add("placing-decor");
       const bubble = document.getElementById("welcome-bubble");
-      bubble.textContent = "Коснись места, куда поставить предмет.";
+      bubble.textContent = scene === "lawn" ? "Коснись места на общей лужайке, куда поставить предмет." : "Коснись места дома, куда поставить предмет.";
       bubble.classList.remove("hidden");
     });
     gameScene.addEventListener("click", async event => {
@@ -1186,7 +1252,8 @@
         Object.assign(currentCatData, result);
         placingItem = null;
         gameScene.classList.remove("placing-decor");
-        renderSceneDecor();
+        if (currentGameTab === "lawn") await updateLawnPresence("lawn");
+        else renderSceneDecor();
         const bubble = document.getElementById("welcome-bubble");
         bubble.textContent = result.message;
         bubble.classList.remove("hidden");

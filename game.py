@@ -353,13 +353,12 @@ def _prepare_cat(
             (chat_id, user_id),
         ).fetchone()
         recipient = f"@{owner['username']}" if owner and owner["username"] else str(owner["first_name"] if owner else "хозяин")
-        mood_word = "пункт" if lost_mood_total % 10 == 1 and lost_mood_total % 100 != 11 else (
-            "пункта" if lost_mood_total % 10 in (2, 3, 4) and lost_mood_total % 100 not in (12, 13, 14) else "пунктов"
+        mood_word = "единицу" if lost_mood_total % 10 == 1 and lost_mood_total % 100 != 11 else (
+            "единицы" if lost_mood_total % 10 in (2, 3, 4) and lost_mood_total % 100 not in (12, 13, 14) else "единиц"
         )
         notices.append(
-            f"😿 {recipient}, за прошлые игровые дни в боте не сохранилась отметка о кормлении "
-            f"котика «{cat['name']}». Настроение снизилось на {lost_mood_total} {mood_word}. "
-            "Кормление за сегодня учитывается отдельно."
+            f"😿 {recipient}, котик ничего не кушал(( Погрустил и потерял "
+            f"{lost_mood_total} {mood_word} настроения."
         )
     cat = db.execute("SELECT * FROM cats WHERE cat_id=?", (cat["cat_id"],)).fetchone()
     if not int(cat["in_shelter"] or 0):
